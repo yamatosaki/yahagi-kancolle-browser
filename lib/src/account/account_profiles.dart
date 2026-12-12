@@ -218,6 +218,20 @@ final class AccountProfilesController extends ChangeNotifier {
   bool _available;
   bool _busy = false;
   bool _blocked = false;
+  // A display error may be dismissed or replaced by an unrelated action.
+  // A failed switch can restore the old WebView. Keep its rejection until
+  // a verified port arrives or the corresponding profile is cleared.
+  final _rejectedProfiles = <String?, AccountProfileIssue>{};
+  AccountProfileIssue? get _identityRejection => _rejectedProfiles[profileName];
+  set _identityRejection(AccountProfileIssue? value) {
+    if (value == null) {
+      _rejectedProfiles.remove(profileName);
+    } else {
+      _rejectedProfiles[profileName] = value;
+    }
+  }
+
+  bool get identityRejected => _blocked || _identityRejection != null;
   bool _disposed = false;
   AccountProfileIssue? _issue;
   int? _issueMemberId;
@@ -282,12 +296,14 @@ final class AccountProfilesController extends ChangeNotifier {
       if (!allowsIdentity(memberId)) {
         final incumbent = _accounts[memberId];
         if (adding && incumbent != null) {
-          _setIssue(AccountProfileIssue.duplicateAccount, memberId);
+          _identityRejection = AccountProfileIssue.duplicateAccount;
+          _setIssue(_identityRejection, memberId);
         } else {
           final expected = _selected ?? _defaultAccount?.memberId;
           if (expected != null) _markNeeded(expected);
           _verifiedMemberId = null;
-          _setIssue(AccountProfileIssue.identityMismatch, expected);
+          _identityRejection = AccountProfileIssue.identityMismatch;
+          _setIssue(_identityRejection, expected);
         }
         return;
       }
@@ -302,6 +318,7 @@ final class AccountProfilesController extends ChangeNotifier {
           (admiral == null || admiral == existing.admiralName) &&
           (server == null || server == existing.serverName)) {
         if (!currentVerified || _issue != null) {
+          _identityRejection = null;
           _verifiedMemberId = memberId;
           _setIssue(null);
         }
@@ -333,6 +350,7 @@ final class AccountProfilesController extends ChangeNotifier {
       }
       _accounts = next;
       _selected = memberId;
+      _identityRejection = null;
       _verifiedMemberId = memberId;
       _pendingAdd = null;
       _stagedProfileName = staged;
@@ -395,7 +413,7 @@ final class AccountProfilesController extends ChangeNotifier {
   Future<void> retryCurrent() => _action(() async {
     if (adding) throw StateError('An account is already being added');
     final memberId = _selected;
-    if (_issue == AccountProfileIssue.identityMismatch) {
+    if (_identityRejection == AccountProfileIssue.identityMismatch) {
       await _clearCurrentAndLeave(memberId);
     } else {
       await _move(memberId);
@@ -425,6 +443,7 @@ final class AccountProfilesController extends ChangeNotifier {
       await _clearCurrentAndLeave(others.firstOrNull);
     } else {
       await _runtime.clear(account.profileName);
+      _rejectedProfiles.remove(account.profileName);
     }
     // If the registry save fails after deletion, the retained entry must not
     // claim an authenticated session. The player can retry removal safely.
@@ -441,6 +460,7 @@ final class AccountProfilesController extends ChangeNotifier {
     _blocked = true;
     try {
       await _runtime.clear(profileName);
+      _identityRejection = null;
     } catch (_) {
       await _restore(selected, _pendingAdd);
       rethrow;
@@ -453,6 +473,7 @@ final class AccountProfilesController extends ChangeNotifier {
     final staged = _stagedProfileName;
     if (staged == null || staged == profileName) return;
     await _runtime.clear(staged);
+    _rejectedProfiles.remove(staged);
     await _save(_accounts, _selected, null);
     _stagedProfileName = null;
   }

@@ -33,9 +33,7 @@ final class AccountProfileCaptureGate {
     }
 
     final path = event.path;
-    final identityRejected =
-        accounts.issue == AccountProfileIssue.duplicateAccount ||
-        accounts.issue == AccountProfileIssue.identityMismatch;
+    final identityRejected = accounts.identityRejected;
     if (path != _portPath && path != _memberPath && path != _requirementsPath) {
       return path == _startupPath || !identityRejected;
     }
@@ -66,6 +64,7 @@ final class AccountProfileCaptureGate {
     }
     if (result != 1) return false;
 
+    if (identityRejected && path != _portPath) return false;
     if (path == _memberPath) {
       return !accounts.adding && accounts.allowsIdentity(id);
     }
@@ -95,7 +94,9 @@ final class AccountProfileCaptureGate {
     } catch (_) {
       return false;
     }
-    return isCurrentSource() && accounts.allowsIdentity(id);
+    return isCurrentSource() &&
+        accounts.currentVerified &&
+        accounts.allowsIdentity(id);
   }
 
   static bool _isDmmCapture(String sourceOrigin) {
