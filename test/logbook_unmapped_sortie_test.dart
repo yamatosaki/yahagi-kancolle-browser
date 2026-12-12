@@ -56,12 +56,17 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  for (final (locale, unknown, practice) in const [
-    (Locale('zh'), '未知海域', '演习'),
-    (Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'), '未知海域', '演習'),
-    (Locale('en'), 'Unknown map', 'Exercise'),
-    (Locale('ja'), '海域不明', '演習'),
-    (Locale('ko'), '미확인 해역', '연습전'),
+  for (final (locale, unknown, practice, node) in const [
+    (Locale('zh'), '未知海域', '演习', '节点未知'),
+    (
+      Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+      '未知海域',
+      '演習',
+      '節點未知',
+    ),
+    (Locale('en'), 'Unknown map', 'Exercise', 'Unknown sortie node'),
+    (Locale('ja'), '海域不明', '演習', 'マス不明'),
+    (Locale('ko'), '미확인 해역', '연습전', '지점 미확인'),
   ]) {
     testWidgets(
       'unknown sortie and legacy practice remain separate in the log and map filter ($locale)',
@@ -113,6 +118,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(unknown), findsOneWidget);
         expect(find.text(practice), findsNothing);
+        expect(find.text(node), findsOneWidget);
         expect(find.text(_sortieName), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
@@ -134,6 +140,7 @@ void main() {
       expect(record.hasSortieResult, isTrue);
       final row = await _roundTrip(record);
       expect(row['map_name'], '未知海域');
+      expect(row['node_type'], '节点未知');
       expect(row['enemy_fleet_name'], _sortieName);
     },
   );
@@ -217,6 +224,7 @@ void main() {
       expect(row['map_area'], 0);
       expect(row['map_no'], 0);
       expect(row['map_name'], '未知海域');
+      expect(row['node_type'], '节点未知');
       expect(
         [row['map_name'] == '演习', row['enemy_fleet_name']],
         [false, _sortieName],

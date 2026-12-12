@@ -1110,6 +1110,10 @@ final class BattleController extends ChangeNotifier
     final rank = (_session?.isConfirmed ?? parsed.issues.isEmpty)
         ? parsed.rank
         : BattleRank.unknown;
+    // A captured battle without its navigation packet has no node type.
+    // Event zero is a start node only when observed on the map.
+    final missingNode =
+        !practice && _context.node == 0 && _context.eventId == 0;
     _context = _context.copyWith(
       nodeTypeOverride:
           _isAllSubmarineEnemyIds(state, <int>[
@@ -1120,6 +1124,8 @@ final class BattleController extends ChangeNotifier
               ship.masterId,
           ])
           ? '潜艇战'
+          : missingNode
+          ? '节点未知'
           : null,
     );
 
