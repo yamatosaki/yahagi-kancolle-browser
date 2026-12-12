@@ -35,8 +35,6 @@ String buildNativeGameCaptureScript() {
     '/kcsapi/api_req_quest/start',
   ]);
   const questSnapshotCooldownMs = 15000;
-  const xhrUrl = Symbol('yahagiCaptureUrl');
-  const xhrMethod = Symbol('yahagiCaptureMethod');
   const binaryCaptureEnabled = __YAHAGI_BINARY_CAPTURE_ENABLED__;
   const utf8Encoder = binaryCaptureEnabled && typeof TextEncoder === 'function'
     ? new TextEncoder()
@@ -320,43 +318,44 @@ String buildNativeGameCaptureScript() {
     window.fetch = function(...args) {
       const input = args[0];
       const init = args[1];
-      const url =
-        typeof Request !== 'undefined' && input instanceof Request
-          ? input.url
-          : input;
-      const method =
-        init && init.method
-          ? init.method
-          : typeof Request !== 'undefined' && input instanceof Request
-            ? input.method
-            : 'GET';
-      const requestBody = init ? init.body : null;
-      const path = targetPath(url);
-      let requestBodyPromise = Promise.resolve(null);
-      if (path !== null) {
-        requestBodyPromise = requestBody !== null && requestBody !== undefined
-          ? Promise.resolve(requestBody)
-          : typeof Request !== 'undefined' && input instanceof Request
-            ? input.clone().text().catch(() => null)
-            : Promise.resolve(null);
+      let url, method, requestBodyPromise;
+      try {
+        const isRequest = typeof Request !== 'undefined' && input instanceof Request;
+        url = isRequest ? input.url : input;
+        const path = targetPath(url);
+        if (path !== null) {
+          method = (init && init.method) || (isRequest ? input.method : 'GET');
+          const requestBody = init ? init.body : null;
+          requestBodyPromise = requestBody !== null && requestBody !== undefined
+            ? Promise.resolve(requestBody)
+            : isRequest
+              ? input.clone().text().catch(() => null)
+              : Promise.resolve(null);
+        }
+      } catch (_) {
+        // A consumed Request can throw on clone. Leave rejection to fetch.
       }
 
       return originalFetch.apply(this, args).then((response) => {
-        if (path !== null) {
-          const capturedResponse = originalFetchResponse(response);
-          Promise.all([capturedResponse.clone().text(), requestBodyPromise])
-            .then(([responseBody, capturedRequestBody]) => {
-              publish({
-                method,
-                url,
-                requestBody: capturedRequestBody,
-                responseBody,
-                statusCode: response.status,
-                transport: 'fetch',
-              });
-              void syncCompleteQuestSnapshot(url, capturedRequestBody);
-            })
-            .catch(() => {});
+        if (requestBodyPromise) {
+          try {
+            const capturedResponse = originalFetchResponse(response);
+            Promise.all([capturedResponse.clone().text(), requestBodyPromise])
+              .then(([responseBody, capturedRequestBody]) => {
+                publish({
+                  method,
+                  url,
+                  requestBody: capturedRequestBody,
+                  responseBody,
+                  statusCode: response.status,
+                  transport: 'fetch',
+                });
+                void syncCompleteQuestSnapshot(url, capturedRequestBody);
+              })
+              .catch(() => {});
+          } catch (_) {
+            // A mod's original response may be unavailable or already read.
+          }
         }
         return response;
       });
@@ -366,18 +365,51 @@ String buildNativeGameCaptureScript() {
   if (typeof XMLHttpRequest === 'function') {
     const originalOpen = XMLHttpRequest.prototype.open;
     const originalSend = XMLHttpRequest.prototype.send;
+    const requests = new WeakMap();
+    const detach = (xhr, request) => {
+      if (!request || !request.finish) return;
+      const finish = request.finish;
+      request.finish = null;
+      try {
+        if (typeof xhr.removeEventListener === 'function') {
+          xhr.removeEventListener('loadend', finish);
+        }
+      } catch (_) {}
+    };
 
-    XMLHttpRequest.prototype.open = function(method, url, ...rest) {
-      this[xhrMethod] = method;
-      this[xhrUrl] = url;
-      return originalOpen.call(this, method, url, ...rest);
+    XMLHttpRequest.prototype.open = function(method, url) {
+      const previous = requests.get(this);
+      // A game handler can reopen a completed request before our loadend.
+      if (previous && previous.finish && this.readyState === 4) previous.finish();
+      const request = { method, url, finish: null };
+      // OPENED can synchronously dispatch readystatechange and even send.
+      requests.set(this, request);
+      try {
+        const result = originalOpen.apply(this, arguments);
+        detach(this, previous);
+        return result;
+      } catch (error) {
+        if (requests.get(this) === request) {
+          detach(this, request);
+          if (previous) requests.set(this, previous);
+          else requests.delete(this);
+        }
+        throw error;
+      }
     };
 
     XMLHttpRequest.prototype.send = function(body) {
-      const path = targetPath(this[xhrUrl]);
-      
+      const request = requests.get(this);
+      // A duplicate send must let the native method report InvalidStateError
+      // without installing a second listener or disturbing the active one.
+      if (!request || request.finish) return originalSend.apply(this, arguments);
+      const path = targetPath(request.url);
       if (path !== null) {
-        this.addEventListener('loadend', () => {
+        const finish = () => {
+          if (requests.get(this) !== request || request.finish !== finish) return;
+          // The previous request's loadend can follow a reentrant open/send.
+          if (this.readyState > 0 && this.readyState < 4) return;
+          detach(this, request);
           try {
             const originalResponses = window.__yahagiModOriginalResponses;
             let responseBody;
@@ -389,23 +421,32 @@ String buildNativeGameCaptureScript() {
                 ? originalResponses.xhrJson(this) : this.response);
             }
             if (typeof responseBody === 'string') {
+              const url = this.responseURL || request.url;
               publish({
-                method: this[xhrMethod],
-                url: this.responseURL || this[xhrUrl],
+                method: request.method,
+                url,
                 requestBody: body,
                 responseBody,
                 statusCode: this.status,
                 transport: 'xhr',
               });
-              void syncCompleteQuestSnapshot(
-                this.responseURL || this[xhrUrl],
-                body,
-              );
+              void syncCompleteQuestSnapshot(url, body);
             }
           } catch (_) {}
-        }, { once: true });
+        };
+        request.finish = finish;
+        try {
+          this.addEventListener('loadend', finish);
+        } catch (_) {
+          detach(this, request);
+        }
       }
-      return originalSend.call(this, body);
+      try {
+        return originalSend.apply(this, arguments);
+      } catch (error) {
+        detach(this, request);
+        throw error;
+      }
     };
   }
 })();
