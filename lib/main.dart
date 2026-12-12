@@ -17,7 +17,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 
 import 'src/battle/battle_controller.dart';
-import 'src/battle/battle_models.dart';
 import 'src/battle/battle_damage_alert.dart';
 import 'src/battle/fcd_map_controller.dart';
 import 'src/battle/fcd_map_store.dart';
@@ -1618,17 +1617,7 @@ class YahagiApp extends StatelessWidget {
               return false;
             }
             if (!isPostBattleSafetyEvent(event)) return true;
-            final battle = battleController.current;
-            final combat = state.combatState;
-            return battle != null &&
-                battleController.lastError == null &&
-                battle.displayStage == BattleDisplayStage.result &&
-                !battle.context.practice &&
-                combat.isActive &&
-                battle.context.deckId == combat.sortieFleetId &&
-                battle.context.mapAreaId == combat.mapArea &&
-                battle.context.mapInfoNo == combat.mapInfo &&
-                battle.context.node == combat.currentNode;
+            return battleController.matchesPostBattleWarning(event, state);
           },
           safetySettingsController: safetySettingsController,
           damageControlStateTrusted: () =>

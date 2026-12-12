@@ -246,6 +246,42 @@ final class BattleController extends ChangeNotifier
   }
 
   List<BattleSession> get recentSessions => List.unmodifiable(_recentSessions);
+
+  bool matchesPostBattleWarning(CapturedApiEvent event, GameState state) {
+    final battle = _current;
+    final combat = state.combatState;
+    if (battle == null ||
+        _lastError != null ||
+        battle.displayStage != BattleDisplayStage.result ||
+        battle.context.practice ||
+        !combat.isActive ||
+        battle.context.deckId != combat.sortieFleetId ||
+        battle.context.mapAreaId != combat.mapArea ||
+        battle.context.mapInfoNo != combat.mapInfo) {
+      return false;
+    }
+    final session = _session;
+    if (session == null || !session.recoveredAfterGap) {
+      return battle.context.node == combat.currentNode;
+    }
+    // A lost navigation packet leaves the current node unknown. Only this
+    // recovery's own settlement may warn against the last known sortie.
+    if (!_hasUntrustedPoiLedger ||
+        _lastBattleCapturedAt == null ||
+        !session.completed ||
+        battle.context.node != 0 ||
+        combat.mapArea <= 0 ||
+        combat.mapInfo <= 0) {
+      return false;
+    }
+    final last = session.packets.lastOrNull;
+    return last != null &&
+        _resultPaths.contains(event.path) &&
+        last.path == event.path &&
+        last.sequence == event.sequence &&
+        last.capturedAt == event.capturedAt;
+  }
+
   @override
   Future<void> get idle => _queue;
 
@@ -407,6 +443,8 @@ final class BattleController extends ChangeNotifier
       if (data is Map) {
         // Practice can deliver an XP-only settlement without a rank.
         final experienceOnly =
+            _context.practice &&
+            path == '/kcsapi/api_req_practice/battle_result' &&
             !data.containsKey('api_win_rank') &&
             data['api_get_ship_exp'] is List &&
             (data['api_get_ship_exp'] as List).any(
@@ -438,9 +476,20 @@ final class BattleController extends ChangeNotifier
       );
       if (deck > 0 && deck != _observedPracticeFleetId) return true;
     }
+    if (_hasUntrustedPoiLedger &&
+        _lastBattleCapturedAt == null &&
+        !_context.practice &&
+        path != '/kcsapi/api_req_practice/battle') {
+      final deck = data is Map ? _positive(data['api_deck_id'], 0) : 0;
+      final requested = _positive(event.requestParams['api_deck_id'], 0);
+      if ((deck > 0 && deck != _context.deckId) ||
+          (requested > 0 && requested != _context.deckId)) {
+        return false;
+      }
+    }
     if (session.completed) {
       if (data is! Map<String, Object?> ||
-          (!_differentEnemyAfterGap(data) &&
+          (!_recoversAfterGap(path, data) &&
               !_continuesFromResult(path, data))) {
         return false;
       }
@@ -454,7 +503,7 @@ final class BattleController extends ChangeNotifier
     final current = _current;
     if (current == null ||
         current.context.practice ||
-        _lastBattleCapturedAt == null ||
+        (_lastBattleCapturedAt == null && !_hasUntrustedPoiLedger) ||
         !_session!.packets.any((p) => p.path == path)) {
       return false;
     }
@@ -473,8 +522,15 @@ final class BattleController extends ChangeNotifier
         matches(current.friendEscort, data['api_f_nowhps_combined']);
   }
 
-  bool _differentEnemyAfterGap(Map<String, Object?> data) {
-    if (!_hasUntrustedPoiLedger || _lastBattleCapturedAt != null) return false;
+  bool _recoversAfterGap(String path, Map<String, Object?> data) {
+    if (!_hasUntrustedPoiLedger ||
+        _lastBattleCapturedAt != null ||
+        _context.practice) {
+      return false;
+    }
+    if (_session?.completed == true && _continuesFromResult(path, data)) {
+      return true;
+    }
     final previous = _current?.enemyMain;
     if (previous == null || previous.isEmpty) return false;
     final ids = _fleetArray(data['api_ship_ke']);
@@ -538,7 +594,7 @@ final class BattleController extends ChangeNotifier
     final recoverAfterGap =
         _battlePaths.contains(event.path) &&
         !practiceStart &&
-        _differentEnemyAfterGap(map);
+        _recoversAfterGap(event.path, map);
     if (_battlePaths.contains(event.path) &&
         _session != null &&
         (practiceStart || recoverAfterGap || _session!.completed)) {
@@ -633,7 +689,7 @@ final class BattleController extends ChangeNotifier
       return;
     }
     if (_battlePaths.contains(event.path)) {
-      _ensureSession(event);
+      _ensureSession(event, recoveredAfterGap: recoverAfterGap);
       _session!.appendPacket(
         path: event.path,
         sequence: event.sequence,
@@ -1463,8 +1519,12 @@ final class BattleController extends ChangeNotifier
         : battle.copyWith(friendMain: main, friendEscort: escort);
   }
 
-  void _ensureSession(CapturedApiEvent event) {
+  void _ensureSession(
+    CapturedApiEvent event, {
+    required bool recoveredAfterGap,
+  }) {
     _session ??= BattleSession(
+      recoveredAfterGap: recoveredAfterGap,
       id: '${event.sequence}:${_context.mapAreaId}-${_context.mapInfoNo}-${_context.node}',
       context: _context,
       startedAt: event.capturedAt,
