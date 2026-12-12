@@ -82,6 +82,28 @@ void main() {
     expect(installer.installed, isNull);
   });
 
+  test('wrong digest with matching length prevents archive install', () async {
+    const archive = <int>[1, 2, 3];
+    final installer = _Installer();
+    final client = MockClient(
+      (request) async => request.url.host == 'raw.githubusercontent.com'
+          ? http.Response(_manifest(<int>[1, 2, 9], revision: 8), 200)
+          : http.Response.bytes(archive, 200),
+    );
+    final result = await SortieMapCatalogUpdateService(
+      client: client,
+      installer: installer,
+      appVersion: '1.0.8',
+    ).checkAndUpdate(current: _catalog(7));
+
+    expect(result, isA<SortieMapCatalogUpdateFailed>());
+    final failure = result as SortieMapCatalogUpdateFailed;
+    expect(failure.kind, SortieMapCatalogUpdateFailure.validation);
+    expect(failure.error, isA<FormatException>());
+    expect(failure.error.toString(), contains('digest'));
+    expect(installer.installed, isNull);
+  });
+
   test('rejects release redirects to an untrusted host', () async {
     final archive = <int>[1, 2, 3];
     final installer = _Installer();

@@ -154,6 +154,55 @@ void main() {
     expect(await store.cacheFile.exists(), isFalse);
   });
 
+  test('wrong digest with matching length preserves the enemy cache', () async {
+    final directory = await Directory.systemTemp.createTemp('enemy-update-');
+    addTearDown(() => directory.delete(recursive: true));
+    final cache = File('${directory.path}/catalog.json');
+    final original = utf8.encode(enemyCatalogFixture);
+    final current = EnemyCatalogData.fromJsonString(enemyCatalogFixture);
+    await cache.writeAsBytes(original);
+    final store = FileEnemyCatalogStore(
+      cacheFile: cache,
+      bundledReader: () async => enemyCatalogFixture,
+    );
+    final next = utf8.encode(
+      enemyCatalogFixture.replaceFirst('"revision": 7', '"revision": 8'),
+    );
+    final release = Uri.parse(
+      'https://github.com/yamatosaki/yahagi-kancolle-data/releases/download/enemy-data-test/enemy_catalog.json',
+    );
+    final client = MockClient((request) async {
+      if (request.url == release) return http.Response.bytes(next, 200);
+      return http.Response(
+        jsonEncode({
+          'schemaVersion': 1,
+          'dataVersion': '2026.09.20',
+          'revision': 8,
+          'publishedAt': '2026-09-20T00:00:00Z',
+          'minimumAppVersion': '1.0.0',
+          'dataUrl': release.toString(),
+          'dataBytes': next.length,
+          'dataSha256': sha256.convert(original).toString(),
+          'shipCount': 1,
+          'aliasCount': 1,
+        }),
+        200,
+      );
+    });
+    final result = await EnemyCatalogUpdateService(
+      client: client,
+      store: store,
+      appVersion: '1.0.8',
+    ).checkAndUpdate(current: current);
+
+    expect(result, isA<EnemyCatalogUpdateFailed>());
+    final failure = result as EnemyCatalogUpdateFailed;
+    expect(failure.kind, EnemyCatalogUpdateFailure.validation);
+    expect(failure.error, isA<FormatException>());
+    expect(failure.error.toString(), contains('digest'));
+    expect(await cache.readAsBytes(), original);
+  });
+
   test('rejects a manifest with invalid version metadata', () async {
     final directory = await Directory.systemTemp.createTemp('enemy-update-');
     addTearDown(() => directory.delete(recursive: true));
