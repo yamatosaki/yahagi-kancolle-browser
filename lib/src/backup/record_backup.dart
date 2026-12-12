@@ -1852,22 +1852,23 @@ final class RecordBackupService extends ChangeNotifier {
     if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
     const changed = 'Game data changed during cleanup; please retry';
-    if (confirmation != null &&
-        confirmation.backedUp != (_enabled && _hasDirectory)) {
-      throw StateError(changed);
-    }
-    if (!_enabled || !_hasDirectory) {
-      final database = databaseFor(scope.memberId);
-      if (confirmation == null) {
-        await database.clearAll();
-      } else if (!await database.clearAllIfSnapshotMatches(
-        confirmation.tables,
-      )) {
-        throw StateError(changed);
-      }
+    final backedUp = confirmation?.backedUp ?? (_enabled && _hasDirectory);
+    if (confirmation == null && !backedUp) {
+      await databaseFor(scope.memberId).clearAll();
       return;
     }
     await _enqueue(() async {
+      // A pending setEnabled() may complete before this operation starts.
+      if (!session.isCurrent(scope)) throw StateError('Game account changed');
+      if (backedUp != (_enabled && _hasDirectory)) throw StateError(changed);
+      if (!backedUp && confirmation != null) {
+        if (!await databaseFor(
+          scope.memberId,
+        ).clearAllIfSnapshotMatches(confirmation.tables)) {
+          throw StateError(changed);
+        }
+        return;
+      }
       for (var attempt = 0; attempt < 3; attempt++) {
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
         final source = _BackupSourceSnapshot();
@@ -1897,22 +1898,21 @@ final class RecordBackupService extends ChangeNotifier {
     if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
     const changed = 'Composition records changed during cleanup; please retry';
-    if (confirmation != null &&
-        confirmation.backedUp != (_enabled && _hasDirectory)) {
-      throw StateError(changed);
-    }
-    if (!_enabled || !_hasDirectory) {
-      if (confirmation == null) {
-        return compositionStore.clearAll(scope.memberId);
-      }
-      final removed = await compositionStore.clearAllIfSnapshotMatches(
-        scope.memberId,
-        confirmation.records,
-      );
-      if (removed == null) throw StateError(changed);
-      return removed;
+    final backedUp = confirmation?.backedUp ?? (_enabled && _hasDirectory);
+    if (confirmation == null && !backedUp) {
+      return compositionStore.clearAll(scope.memberId);
     }
     return _enqueue(() async {
+      if (!session.isCurrent(scope)) throw StateError('Game account changed');
+      if (backedUp != (_enabled && _hasDirectory)) throw StateError(changed);
+      if (!backedUp && confirmation != null) {
+        final removed = await compositionStore.clearAllIfSnapshotMatches(
+          scope.memberId,
+          confirmation.records,
+        );
+        if (removed == null) throw StateError(changed);
+        return removed;
+      }
       for (var attempt = 0; attempt < 3; attempt++) {
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
         final source = _BackupSourceSnapshot();

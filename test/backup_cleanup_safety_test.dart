@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -7,6 +8,21 @@ import 'package:yahagi_kancolle_browser/src/account/account_session.dart';
 import 'package:yahagi_kancolle_browser/src/backup/record_backup.dart';
 import 'package:yahagi_kancolle_browser/src/logbook/logbook_database.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/composition_record_store.dart';
+
+class _PendingDisable implements RecordBackupEnabledStore {
+  final started = Completer<void>();
+  final finish = Completer<void>();
+
+  @override
+  Future<bool> load() async => true;
+
+  @override
+  Future<void> save(bool enabled) async {
+    expect(enabled, isFalse);
+    started.complete();
+    await finish.future;
+  }
+}
 
 class _MemoryFolder implements BackupDocumentPort {
   final Map<int, Uint8List> backups = {};
@@ -37,6 +53,7 @@ void main() {
     'confirmed-records',
     'confirmed-policy',
     'confirmed-session',
+    'queued-disable',
   ]) {
     test(
       'cleanup is fenced by starting account and archived records ($scenario)',
@@ -78,14 +95,20 @@ void main() {
             createdAt: DateTime.utc(2026),
           );
         }
+        final pending = scenario == 'queued-disable' ? _PendingDisable() : null;
         final service = RecordBackupService(
           session: session,
+          enabledStore:
+              pending ?? const SharedPreferencesRecordBackupEnabledStore(),
           port: port,
           compositionStore: store,
           databaseFor: (id) => dbs[id]!,
           installationId: 'synthetic',
         );
         addTearDown(() async {
+          if (pending != null && !pending.finish.isCompleted) {
+            pending.finish.complete();
+          }
           await service.close();
           session.dispose();
           for (final db in dbs.values) {
@@ -99,6 +122,24 @@ void main() {
         });
         await service.start();
         await service.flush();
+        if (pending != null) {
+          final tables = await dbs[1]!.backupSnapshot();
+          final scope = session.current;
+          final disable = service.setEnabled(false);
+          await pending.started.future.timeout(const Duration(seconds: 5));
+          expect(service.enabled && service.hasDirectory, isTrue);
+          final cleanup = service.clearLogbookMain(
+            confirmation: (scope: scope, backedUp: true, tables: tables),
+          );
+          final rejected = expectLater(cleanup, throwsStateError);
+          await Future<void>.delayed(Duration.zero);
+          pending.finish.complete();
+          await disable;
+          await rejected;
+          expect(service.enabled, isFalse);
+          expect(await dbs[1]!.backupSnapshot(), tables);
+          return;
+        }
         if (interactive) {
           final scope = session.current;
           final db = dbs[1]!;
