@@ -56,7 +56,8 @@ class GameModCoordinateParserTest {
         expect("invalid_coordinates") { parse(" ".repeat(131073), "json") }
     }
     @Test fun `real I47 JSON and INI agree on all fifteen graph fields`() {
-        val configured = System.getenv("YAHAGI_REAL_MOD_ZIP") ?: return
+        val configured = System.getenv("YAHAGI_REAL_MOD_ZIP")
+        org.junit.Assume.assumeTrue("Set YAHAGI_REAL_MOD_ZIP to run the real fixture", configured != null)
         ZipFile(File(configured)).use { zip ->
             val data = zip.entries().asSequence().filter { it.name.endsWith(".config.ini") || it.name.endsWith(".config.json") }.map { entry ->
                 GameModCoordinateParser.parse(zip.getInputStream(entry).use { it.readBytes() }, entry.name.substringAfterLast('.'))

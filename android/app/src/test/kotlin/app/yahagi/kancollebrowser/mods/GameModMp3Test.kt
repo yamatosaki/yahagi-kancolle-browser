@@ -82,7 +82,8 @@ class GameModMp3Test {
     }
 
     @Test fun `validates real mod MP3 fixtures when explicitly supplied`() {
-        val path = System.getenv("YAHAGI_REAL_MOD_AUDIO_DIR") ?: return
+        val path = System.getenv("YAHAGI_REAL_MOD_AUDIO_DIR")
+        org.junit.Assume.assumeTrue("Set YAHAGI_REAL_MOD_AUDIO_DIR to run the real fixture", path != null)
         val files = File(path).walkTopDown().filter { it.isFile && it.extension.equals("mp3", true) }.toList()
         assertTrue("The selected fixture directory must contain MP3 files", files.isNotEmpty())
         files.forEach(GameModMp3::validate)
