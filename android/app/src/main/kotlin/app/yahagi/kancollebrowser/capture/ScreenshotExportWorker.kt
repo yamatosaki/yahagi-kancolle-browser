@@ -1,5 +1,6 @@
 package app.yahagi.kancollebrowser.capture
 
+import java.io.File
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.RejectedExecutionException
@@ -26,6 +27,23 @@ internal class ScreenshotScanCleanup<T>(
         // A delivered export remains valid after its Activity closes.
         if (discarded.get()) uri?.let(delete)
     }
+}
+
+internal fun writeLegacyScreenshotExport(
+    output: File,
+    location: String,
+    discardScan: () -> Unit,
+    write: () -> Unit,
+): ScreenshotExport {
+    // Only a file created by this request may be overwritten or rolled back.
+    check(output.createNewFile()) { "An image with this name already exists. Please try again." }
+    return writeScreenshotExport(location, discard = {
+        try {
+            discardScan()
+        } finally {
+            output.delete()
+        }
+    }, write = write)
 }
 
 internal fun writeScreenshotExport(

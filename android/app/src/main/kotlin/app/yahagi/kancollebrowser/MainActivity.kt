@@ -87,6 +87,7 @@ import app.yahagi.kancollebrowser.capture.ScreenshotOutput
 import app.yahagi.kancollebrowser.capture.ScreenshotScanCleanup
 import app.yahagi.kancollebrowser.capture.ScreenshotExport
 import app.yahagi.kancollebrowser.capture.ScreenshotExportWorker
+import app.yahagi.kancollebrowser.capture.writeLegacyScreenshotExport
 import app.yahagi.kancollebrowser.capture.writeScreenshotExport
 import app.yahagi.kancollebrowser.capture.ScreenshotViewCandidate
 import app.yahagi.kancollebrowser.composition.CompositionImageHandler
@@ -2122,13 +2123,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         val scanCleanup = ScreenshotScanCleanup<Uri> { uri ->
             contentResolver.delete(uri, null, null)
         }
-        return writeScreenshotExport(destination.displayLocation, discard = {
-            try {
-                scanCleanup.discard()
-            } finally {
-                output.delete()
-            }
-        }) {
+        return writeLegacyScreenshotExport(output, destination.displayLocation, scanCleanup::discard) {
             FileOutputStream(output).use { stream ->
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
                     "Unable to encode screenshot."
