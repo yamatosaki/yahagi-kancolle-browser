@@ -59,7 +59,8 @@ class QuestCatalogEntry {
   }
 
   int get period {
-    final prefix = code.replaceFirst(RegExp(r'\d+$'), '').toLowerCase();
+    // In D1 and L2603D1, D denotes expeditions. Only Dd1 has a daily suffix.
+    final prefix = code.replaceFirst(RegExp(r'\d+$'), '');
     if (prefix.endsWith('d')) return 1;
     if (prefix.endsWith('w')) return 2;
     if (prefix.endsWith('m')) return 3;

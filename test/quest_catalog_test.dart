@@ -37,6 +37,24 @@ void main() {
     expect(catalog.successorsOf(201).map((q) => q.code), <String>['Bd2']);
   });
 
+  test('expedition category D is distinct from the daily suffix d', () async {
+    final bundled = await QuestCatalog.loadAsset();
+    for (final item in const {
+      'D1': 4,
+      'D43': 4,
+      'L2603D1': 4,
+      'Dd1': 1,
+      'Dw1': 2,
+      'Dm1': 3,
+      'Dq1': 5,
+      'Dy1': 6,
+    }.entries) {
+      final quest = bundled.byCode(item.key)!;
+      expect(quest.category, 4, reason: item.key);
+      expect(quest.period, item.value, reason: item.key);
+    }
+  });
+
   test('projects unlocked state and progress from live quest chain', () {
     const live = <int, GameQuest>{
       201: GameQuest(
