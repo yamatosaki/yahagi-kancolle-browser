@@ -47,8 +47,8 @@ final class SharedPreferencesFormationMemoryStore
   Future<Map<String, int>> load() async {
     final key = _storageKey();
     if (key == null) return {};
-    final raw = (await SharedPreferences.getInstance()).getString(key);
-    if (raw == null || raw.isEmpty) return <String, int>{};
+    final raw = (await SharedPreferences.getInstance()).get(key);
+    if (raw is! String || raw.isEmpty) return <String, int>{};
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return <String, int>{};
@@ -114,6 +114,8 @@ final class FormationMemoryController {
   final FormationMemoryStore _store;
   final Map<String, int> _formations;
   Future<void> _pendingSave = Future<void>.value();
+  int _saveRevision = 0;
+  bool _retrySave = false;
   Future<void> _ready = Future<void>.value();
   final AccountSession? accountSession;
   AccountScope? _accountScope;
@@ -135,6 +137,8 @@ final class FormationMemoryController {
     final scope = accountSession!.current;
     if (identical(scope, _accountScope)) return;
     _accountScope = scope;
+    _saveRevision++;
+    _retrySave = false;
     _formations.clear();
     final store = _storeFor(scope);
     _ready = () async {
@@ -198,15 +202,23 @@ final class FormationMemoryController {
       mapInfoNo: mapInfoNo,
       node: node,
     );
-    if (_formations[key] == formation) return Future<void>.value();
+    if (_formations[key] == formation && !_retrySave) {
+      return Future<void>.value();
+    }
     _formations[key] = formation;
     final snapshot = Map<String, int>.unmodifiable(_formations);
+    final revision = ++_saveRevision;
+    _retrySave = false;
     final operation = _pendingSave
         .catchError((Object _) {})
         .then((_) => targetStore.save(snapshot));
     // The caller still receives the write error. A failed preference save
     // must not poison idle and prevent all subsequent battle processing.
-    _pendingSave = operation.catchError((Object _) {});
+    _pendingSave = operation.catchError((Object _) {
+      // Each queued write contains all nodes. Only retry the latest snapshot
+      // and never carry a failed write into another account.
+      if (revision == _saveRevision) _retrySave = true;
+    });
     return operation;
   }
 }
