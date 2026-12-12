@@ -24,6 +24,8 @@ import 'package:yahagi_kancolle_browser/src/settings/game_frame_rate_settings.da
 import 'package:yahagi_kancolle_browser/src/settings/game_startup_check_settings.dart';
 import 'package:yahagi_kancolle_browser/src/settings/safety_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/safety_settings_store.dart';
+import 'package:yahagi_kancolle_browser/src/theme/app_palette.dart';
+import 'package:yahagi_kancolle_browser/src/theme/app_theme.dart';
 
 void main() {
   late _WebViewPlatform platform;
@@ -479,6 +481,7 @@ void main() {
     WidgetTester tester, {
     GameStartupActivityPort? activityPort,
     GameStartupCheckSettingsController? startupCheck,
+    ThemeData? theme,
   }) async {
     final fixture = await _Fixture.create();
     addTearDown(() async {
@@ -488,6 +491,7 @@ void main() {
     });
     await tester.pumpWidget(
       MaterialApp(
+        theme: theme,
         home: fixture.buildView(
           activityPort: activityPort,
           startupCheck: startupCheck,
@@ -511,6 +515,37 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(find.byType(GameStartupOverlay), findsOneWidget);
   });
+
+  for (final mode in [AppThemeMode.seaSalt, AppThemeMode.skyBlue]) {
+    testWidgets('legacy startup error keeps retry usable in ${mode.name}', (
+      tester,
+    ) async {
+      final startupCheck = await _loadStartupCheck(false);
+      addTearDown(startupCheck.dispose);
+      await pump(
+        tester,
+        startupCheck: startupCheck,
+        theme: createAppTheme(mode: mode),
+      );
+      const url = 'https://game.example/';
+      platform.delegate.started(url);
+      platform.delegate.httpError?.call(
+        HttpResponseError(
+          request: WebResourceRequest(uri: Uri.parse(url)),
+          response: const WebResourceResponse(uri: null, statusCode: 503),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('HTTP 503'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('game-webview-page-reload')));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump();
+      }
+      expect(platform.controller.reloads, 1);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    });
+  }
 
   testWidgets('startup check OFF keeps legacy loading and main-frame retry', (
     tester,

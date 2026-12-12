@@ -2260,7 +2260,7 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
         ],
       );
     }
-    final errorColor = appColor(context, Colors.redAccent);
+    final errorColor = appColor<Color>(context, Colors.redAccent);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
