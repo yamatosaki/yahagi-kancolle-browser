@@ -91,11 +91,18 @@ class GameStateStore {
       final account = jsonDecode(accountRaw) as Map<String, dynamic>;
       if (account['memberId'] != memberId) return GameState.empty;
       final shared = _readSharedData(prefs);
-      final combined = GameStateSerializer.deserialize(
-        jsonEncode({...shared, ...account}),
-        masterShipNames: masterShipNames,
-      );
-      if (combined.memberId == memberId || shared.isEmpty) return combined;
+      if (shared.isNotEmpty) {
+        try {
+          final combined = GameStateSerializer.deserialize(
+            jsonEncode({...shared, ...account}),
+            masterShipNames: masterShipNames,
+          );
+          if (combined.memberId == memberId) return combined;
+        } on JsonUnsupportedObjectError {
+          // A JSON exponent can decode as infinity and fail re-encoding.
+          // The validated personal snapshot still has its original encoding.
+        }
+      }
       // A malformed definition must not erase a valid personal snapshot
       // when the next port response is saved.
       return GameStateSerializer.deserialize(

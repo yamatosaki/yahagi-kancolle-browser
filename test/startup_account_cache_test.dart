@@ -84,6 +84,8 @@ void main() {
     ('truncated JSON', '{"masterShips":'),
     ('JSON list', '[]'),
     ('invalid nested master', '{"masterShips":false}'),
+    ('overflowing master', '{"masterShips":1e999}'),
+    ('overflowing nested master', '{"masterShips":{"4":{"sortNo":-1e999}}}'),
   ]) {
     test(
       'Private preset survives a $label shared cache and the next save',
