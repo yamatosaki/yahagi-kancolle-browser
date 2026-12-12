@@ -88,6 +88,54 @@ void main() {
     },
   );
 
+  for (final firstSlot in [-1, 9999, 7001]) {
+    testWidgets(
+      'aircraft count follows the original slot after item $firstSlot',
+      (tester) async {
+        final port =
+            (jsonDecode(portEvent.responseBody) as Map)['api_data'] as Map;
+        final ship = (port['api_ship'] as List).first as Map;
+        ship
+          ..['api_slot'] = [firstSlot, 7002, 7004]
+          ..['api_onslot'] = [0, 18, 0];
+        final controller = GameStateController();
+        addTearDown(controller.dispose);
+        controller
+          ..accept(start2Event)
+          ..accept(kcsapiEvent('/kcsapi/api_port/port', port))
+          ..accept(slotItemEvent);
+        await controller.idle;
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: FleetInformationCenter(controller: controller),
+            ),
+          ),
+        );
+
+        final index = firstSlot == 7001 ? 1 : 0;
+        final row = find.byKey(Key('fleet-equipment-row-9001-$index'));
+        await tester.tap(row);
+        await tester.pump();
+        final details = find
+            .ancestor(
+              of: find.byKey(Key('fleet-detail-equipment-name-9001-$index')),
+              matching: find.byType(Row),
+            )
+            .first;
+        for (final scope in [row, details]) {
+          expect(
+            find.descendant(of: scope, matching: find.text('18')),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+
   testWidgets('marks only expansion-slot equipment after its name', (
     tester,
   ) async {
