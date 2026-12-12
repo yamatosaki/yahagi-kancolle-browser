@@ -189,6 +189,29 @@ void main() {
     expect(await old.exists(), isFalse);
     expect(await storage.readRecords().toList(), [event(2, now).toJson()]);
   });
+  test('rejects raw payloads before trimming and before saving', () async {
+    final damaged = File('${root.path}/diagnostic-1-0.jsonl');
+    await damaged.writeAsString(
+      jsonEncode({
+        'occurredAt': now
+            .subtract(const Duration(seconds: 1))
+            .toIso8601String(),
+        'type': 'fixedError',
+        'fields': {'responseBody': 'svdata={"api_result":1,"api_data":[42]}'},
+      }),
+    );
+    await storage.appendAll(List.generate(40, (i) => event(i, now)));
+    final platform = FakeDiagnosticPlatformPort();
+    for (final limit in [1500, 100000]) {
+      await expectLater(
+        exporter(limit: limit, platform: platform).save(),
+        throwsA(isA<DiagnosticExportPrivacyException>()),
+      );
+      expect(platform.savedPaths, isEmpty);
+      expect(await Directory('${root.path}/exports').list().toList(), isEmpty);
+      expect(await damaged.exists(), isTrue);
+    }
+  });
   test('even omitted native events must pass the status allowlist', () async {
     final legacy = File('${root.path}/diagnostic-1-0.jsonl');
     await legacy.writeAsString(

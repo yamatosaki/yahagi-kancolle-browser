@@ -6,6 +6,15 @@ import 'package:yahagi_kancolle_browser/src/diagnostics/diagnostic_event.dart';
 import 'package:yahagi_kancolle_browser/src/diagnostics/diagnostic_privacy_policy.dart';
 
 void main() {
+  void checkExport(DiagnosticEvent event) {
+    final decoded =
+        jsonDecode(jsonEncode(event.toJson())) as Map<String, Object?>;
+    expect(
+      () => DiagnosticPrivacyPolicy.v1().validateExportRecord(decoded),
+      returnsNormally,
+    );
+  }
+
   test(
     'game loop diagnostics keep fresh counters and discard unknown fields',
     () {
@@ -26,6 +35,7 @@ void main() {
           'unexpected': 'account-private',
         },
       );
+      checkExport(event);
       expect(event.type, 'gameLoopSample');
       expect(event.fields['gameFps'], isNull);
       expect(event.fields['gameRenderFps'], 0);
@@ -44,6 +54,7 @@ void main() {
         'sample': <Object?, Object?>{'fps': 60, 'renderFps': 60},
       },
     );
+    checkExport(stale);
     expect(stale.fields['fresh'], isFalse);
     expect(stale.fields['gameFps'], isNull);
     for (final invalid in [-1, double.nan, double.infinity, '60']) {
@@ -73,6 +84,7 @@ void main() {
       renderingMode: 'nativeActivityExperimental',
       generationId: 17,
     );
+    checkExport(event);
     expect(event.fields, {
       'phase': 'failed',
       'navigationEpoch': 8,
@@ -113,6 +125,7 @@ void main() {
       usedSynchronousFallback: true,
     );
 
+    checkExport(event);
     final encoded = jsonEncode(event.toJson());
     expect(encoded, contains('/kcsapi/api_port/port'));
     expect(encoded, contains('18432'));
@@ -133,6 +146,7 @@ void main() {
       ),
     );
 
+    checkExport(event);
     final encoded = jsonEncode(event.toJson());
     expect(encoded, contains('DatabaseException'));
     expect(encoded, contains('operationFailed'));
@@ -164,6 +178,7 @@ void main() {
       databaseBytes: 8192,
     );
 
+    checkExport(event);
     final encoded = jsonEncode(event.toJson());
     expect(encoded, contains('activityDirect'));
     expect(encoded, contains('webgl'));
@@ -194,6 +209,7 @@ void main() {
       lowMemory: false,
     );
 
+    checkExport(event);
     final encoded = jsonEncode(event.toJson());
     expect(encoded, contains('nativeActivityExperimental'));
     expect(encoded, contains('activityDirect'));
@@ -209,6 +225,7 @@ void main() {
       previousExitReason: 'lowMemory',
     );
 
+    checkExport(event);
     final encoded = jsonEncode(event.toJson());
     expect(encoded, contains('startupSnapshot'));
     expect(encoded, contains('lowMemory'));
@@ -223,6 +240,7 @@ void main() {
       uptimeMs: 0,
     );
 
+    checkExport(event);
     expect(() => event.fields['state'] = 'tampered', throwsUnsupportedError);
   });
 }

@@ -134,13 +134,8 @@ final class DiagnosticExportService {
     var truncated = false;
     var order = 0;
     await for (final record in storage.readRecords()) {
-      if (record['type'] == 'kanxy') {
-        // Keep the native status allowlist in force even if this sample
-        // will not fit into the final document.
-        _policy.validateExportDocument({
-          'records': [record],
-        });
-      }
+      // Reject unsafe records even when the byte limit would omit them.
+      _policy.validateExportRecord(record);
       final timestamp = record['occurredAt'];
       final at = timestamp is String ? DateTime.tryParse(timestamp) : null;
       if (at == null) throw const DiagnosticExportPrivacyException();

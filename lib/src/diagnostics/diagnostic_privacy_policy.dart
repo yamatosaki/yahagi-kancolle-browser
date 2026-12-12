@@ -126,10 +126,164 @@ final class DiagnosticPrivacyPolicy {
         if (record is! Map<String, Object?>) {
           throw const DiagnosticPrivacyViolation('invalid-record');
         }
-        validateRecord(record);
-        if (record['type'] == 'kanxy') _validateKanxyRecord(record);
+        validateExportRecord(record);
       }
     }
+  }
+
+  // Diagnostic segments can outlive their writer. Check the shape again at
+  // export, allowing older writers to omit newer metrics. Generic metadata
+  // validation alone cannot distinguish a body from a short status string.
+  static const _exportFields = <String, Set<String>>{
+    'gameLoad': {
+      'phase',
+      'navigationEpoch',
+      'durationMs',
+      'pageCategory',
+      'errorCode',
+      'isMainFrame',
+      'webViewHost',
+      'renderingMode',
+      'generationId',
+    },
+    'lifecycle': {'state', 'uptimeMs'},
+    'apiSlow': {
+      'path',
+      'responseBytes',
+      'queueWaitMicros',
+      'decodeMicros',
+      'dispatchMicros',
+      'outcome',
+      'usedSynchronousFallback',
+    },
+    'fixedError': {
+      'component',
+      'errorType',
+      'code',
+      'stack',
+      'renderingMode',
+      'webViewHost',
+      'renderer',
+      'generationId',
+      'lifecycle',
+      'pssKb',
+      'graphicsKb',
+      'privateOtherKb',
+      'systemAvailableKb',
+      'lowMemory',
+    },
+    'startupSnapshot': {'uptimeMs', 'previousExitReason'},
+    'performanceSample': {
+      'uptimeMs',
+      'pssKb',
+      'javaHeapKb',
+      'nativeHeapKb',
+      'graphicsKb',
+      'privateOtherKb',
+      'systemAvailableKb',
+      'webViewHost',
+      'renderer',
+      'generationId',
+      'totalFrames',
+      'over16Ms',
+      'over33Ms',
+      'over100Ms',
+      'maxFrameMicros',
+      'pendingApiEvents',
+      'activeApiPath',
+      'backgroundDecodeFallbacks',
+      'databaseBytes',
+    },
+    'webViewState': {'state', 'durationMs', 'errorCode'},
+    'gameLoopSample': {
+      'fresh',
+      'sampleAgeMs',
+      'target',
+      'visible',
+      'gameFps',
+      'gameRenderFps',
+      'rafFps',
+      'configuredFps',
+    },
+  };
+
+  void validateExportRecord(Map<String, Object?> record) {
+    validateRecord(record);
+    final type = record['type'];
+    if (type == 'kanxy') {
+      _validateKanxyRecord(record);
+      return;
+    }
+    final allowed = _exportFields[type];
+    final stamp = record['occurredAt'];
+    final fields = record['fields'];
+    if (record.length != 3 ||
+        allowed == null ||
+        stamp is! String ||
+        DateTime.tryParse(stamp)?.toUtc().toIso8601String() != stamp ||
+        fields is! Map<String, Object?>) {
+      throw const DiagnosticPrivacyViolation('invalid-event');
+    }
+    for (final entry in fields.entries) {
+      if (!allowed.contains(entry.key) ||
+          !_validExportValue(entry.key, entry.value)) {
+        throw const DiagnosticPrivacyViolation('invalid-event-field');
+      }
+    }
+  }
+
+  static final _label = RegExp(
+    r'^[\p{L}\p{M}\p{N}_.$<>, ()-]+$',
+    unicode: true,
+  );
+  // Method names can end in a Dart operator, e.g. List.[] and Map.[]=.
+  static final _stackFrame = RegExp(
+    r'^[^\s/\\:{}\[\]="]+(?:\[\]=?|={1,2}|/)?'
+    r'(?: \(flutter/[A-Za-z0-9_./-]+\.dart:\d+:\d+\))?$',
+  );
+
+  bool _validExportValue(String key, Object? value) {
+    return switch (key) {
+      'path' || 'activeApiPath' =>
+        (key == 'activeApiPath' && value == null) ||
+            (value is String && safeApiPath(value) == value),
+      'stack' =>
+        value is List<Object?> &&
+            value.length <= 24 &&
+            value.every(
+              (frame) =>
+                  frame is String &&
+                  _stackFrame.hasMatch(frame) &&
+                  !frame.contains('/../'),
+            ),
+      'fresh' ||
+      'isMainFrame' ||
+      'lowMemory' ||
+      'usedSynchronousFallback' => value is bool,
+      'visible' => value == null || value is bool,
+      'sampleAgeMs' ||
+      'gameFps' ||
+      'gameRenderFps' ||
+      'rafFps' ||
+      'configuredFps' =>
+        value == null || (value is num && value.isFinite && value >= 0),
+      'target' =>
+        value == null ||
+            const ['fps30', 'fps60', 'highRefresh'].contains(value),
+      'phase' ||
+      'pageCategory' ||
+      'webViewHost' ||
+      'renderingMode' ||
+      'state' ||
+      'outcome' ||
+      'component' ||
+      'errorType' ||
+      'code' ||
+      'renderer' ||
+      'lifecycle' ||
+      'previousExitReason' => value is String && _label.hasMatch(value),
+      _ => value is int,
+    };
   }
 
   void _validateKanxyRecord(Map<String, Object?> record) {

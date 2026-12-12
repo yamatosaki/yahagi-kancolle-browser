@@ -85,6 +85,82 @@ void main() {
       }
     });
 
+    test(
+      'rejects payloads in damaged segments while keeping typed metrics',
+      () {
+        void audit(String type, Map<String, Object?> fields) {
+          policy.validateExportDocument({
+            'records': [
+              {
+                'type': type,
+                'occurredAt': '2026-12-12T00:00:00.000Z',
+                'fields': fields,
+              },
+            ],
+          });
+        }
+
+        const raw = 'svdata={"api_result":1,"api_data":[7]}';
+        for (final field in <String, Object?>{
+          'responseBody': raw,
+          'note': 'synthetic',
+          'pssKb': raw,
+          'errorType': raw,
+          'stack': [raw],
+          'renderingMode': {'other': 'private'},
+          'generationId': 'wrong-type',
+        }.entries) {
+          expect(
+            () => audit('fixedError', {field.key: field.value}),
+            throwsA(isA<DiagnosticPrivacyViolation>()),
+            reason: field.key,
+          );
+        }
+        expect(
+          () => audit('unknown', {'responseBody': raw}),
+          throwsA(isA<DiagnosticPrivacyViolation>()),
+        );
+        expect(
+          () => audit('apiSlow', {
+            'path': '/kcsapi/api_port/port',
+            'responseBytes': 84,
+            'queueWaitMicros': 4,
+            'decodeMicros': 2,
+            'dispatchMicros': 1,
+            'outcome': 'success',
+          }),
+          returnsNormally,
+        );
+        expect(
+          () => audit('webViewState', {'state': '描画完了', 'durationMs': 1}),
+          returnsNormally,
+        );
+      },
+    );
+
+    test('export accepts operator frames and Flutter source locations', () {
+      final frames = policy.safeStack(
+        StackTrace.fromString('''
+#0      List.[] (dart:core-patch/growable_array.dart:80:4)
+#1      Foo.[]= (package:yahagi_kancolle_browser/src/foo.dart:1:2)
+#2      RenderBox.size (package:flutter/src/rendering/box.dart:2251:12)
+'''),
+      );
+      expect(frames, [
+        'List.[]',
+        'Foo.[]=',
+        'RenderBox.size (flutter/src/rendering/box.dart:2251:12)',
+      ]);
+      expect(
+        () => policy.validateExportRecord({
+          'occurredAt': '2026-12-12T00:00:00.000Z',
+          'type': 'fixedError',
+          'fields': {'stack': frames},
+        }),
+        returnsNormally,
+      );
+    });
+
     test('safe stack keeps symbols but removes paths and arguments', () {
       final stack = StackTrace.fromString('''
 #0      Login.submit (package:yahagi_kancolle_browser/src/login.dart:42:7)
