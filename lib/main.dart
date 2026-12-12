@@ -2830,7 +2830,16 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       visible: !_gameFullscreen,
       maintainState: true,
       maintainFocusability: true,
-      child: buildWorkspaceNavigation(completedCount, atScreenBottom: !menuTop),
+      // Keep the list semantics local while the position dropdown closes
+      // and the navigation switches between horizontal and vertical layouts.
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: buildWorkspaceNavigation(
+          completedCount,
+          atScreenBottom: !menuTop,
+        ),
+      ),
     );
 
     Widget buildHeaderToolbar() => AnimatedBuilder(

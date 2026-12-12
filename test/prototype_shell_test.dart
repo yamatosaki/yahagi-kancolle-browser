@@ -6866,6 +6866,74 @@ void main() {
       }
     });
   });
+
+  for (final size in [UiDisplaySize.normal, UiDisplaySize.minimal]) {
+    testWidgets(
+      'menu position dropdown keeps navigation semantics and selection in $size',
+      (tester) async {
+        final layout = await _pumpMinimalShell(
+          tester,
+          size: const Size(1060, 600),
+          uiSize: size,
+          localeCode: 'zh',
+        );
+        addTearDown(layout.dispose);
+        final order = [
+          'game',
+          'settings',
+          ...layout.workspaceMenuOrder.where(
+            (id) => id != 'settings' && id != 'game',
+          ),
+        ];
+        await layout.setWorkspaceMenuOrder(order);
+        await tester.pumpAndSettle();
+        final nav = find.byKey(const Key('workspace-navigation-list'));
+        final game = find.byKey(const Key('workspace-nav-game'));
+        final settings = find.byKey(const Key('workspace-nav-settings'));
+        final field = find.descendant(
+          of: find.byKey(const Key('settings-workspace-menu-position')),
+          matching: find.byType(DropdownButton<String>),
+        );
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('settings-tab-0')));
+        await tester.pumpAndSettle();
+        final gameLabel = tester.getSemantics(game).label;
+        final settingsLabel = tester.getSemantics(settings).label;
+        expect(gameLabel, isNotEmpty);
+        expect(settingsLabel, isNotEmpty);
+        expect(settingsLabel, isNot(gameLabel));
+        for (final (value, label, axis) in [
+          ('top', '上', Axis.horizontal),
+          ('bottom', '下', Axis.horizontal),
+          ('right', '右', Axis.vertical),
+          ('left', '左', Axis.vertical),
+        ]) {
+          await tester.ensureVisible(field);
+          await tester.pumpAndSettle();
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(label).last);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(layout.workspaceMenuPosition, value);
+          expect(layout.workspaceMenuOrder, order);
+          expect(tester.widget<DropdownButton<String>>(field).value, value);
+          expect(tester.widget<ReorderableListView>(nav).scrollDirection, axis);
+          expect(tester.getSemantics(game).label, gameLabel);
+          expect(tester.getSemantics(settings).label, settingsLabel);
+        }
+        await tester.tap(game);
+        await tester.pumpAndSettle();
+        expect(field, findsNothing);
+        expect(
+          find.byKey(const Key('workspace-information-panel')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }
 
 class _LayoutAuditStateReducer extends GameStateReducer {
