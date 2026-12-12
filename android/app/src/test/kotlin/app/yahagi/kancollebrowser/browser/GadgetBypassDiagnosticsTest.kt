@@ -54,7 +54,7 @@ class GadgetBypassDiagnosticsTest {
 
     @Test
     fun probeReportsUnreachableOnConnectionRefused() {
-        val closedPort = ServerSocket(0).use { it.localPort }
+        val closedPort = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
         val result = GadgetBypassDiagnostics.probe(
             "http://127.0.0.1:$closedPort/x",
             1000,

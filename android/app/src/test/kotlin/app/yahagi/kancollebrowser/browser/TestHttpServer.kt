@@ -1,14 +1,20 @@
 package app.yahagi.kancollebrowser.browser
 
+import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * A tiny HTTP server for JVM tests. `com.sun.net.httpserver` is not on the
  * Android unit-test compile classpath, so this uses plain ServerSocket.
  */
 internal class TestHttpServer {
-    private val serverSocket = ServerSocket(0)
+    private val serverSocket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val stopped = CountDownLatch(1)
+    private val active = mutableSetOf<Socket>()
     private val thread = Thread { serve() }
 
     val port: Int = serverSocket.localPort
@@ -18,7 +24,7 @@ internal class TestHttpServer {
     val hits = java.util.concurrent.ConcurrentHashMap<String, Int>()
     val responseHeaders = mutableMapOf<String, Map<String, String>>()
 
-    /** When true, accepted connections are closed without responding. */
+    /** When true, hold accepted connections until stop or timeout. */
     @Volatile
     var hang: Boolean = false
 
@@ -29,6 +35,9 @@ internal class TestHttpServer {
 
     fun stop() {
         serverSocket.close()
+        stopped.countDown()
+        val connections = synchronized(active) { active.toList() }
+        connections.forEach { it.close() }
     }
 
     private fun serve() {
@@ -38,12 +47,21 @@ internal class TestHttpServer {
             } catch (e: Exception) {
                 return
             }
+            synchronized(active) {
+                if (serverSocket.isClosed) {
+                    socket.close()
+                    return
+                }
+                active.add(socket)
+            }
             Thread {
                 try {
+                    socket.soTimeout = 10_000
                     handle(socket)
                 } catch (e: Exception) {
                     // Ignore client errors in tests.
                 } finally {
+                    synchronized(active) { active.remove(socket) }
                     try {
                         socket.close()
                     } catch (e: Exception) {
@@ -57,7 +75,7 @@ internal class TestHttpServer {
     private fun handle(socket: java.net.Socket) {
         if (hang) {
             // Keep the socket open without responding until the client times out.
-            Thread.sleep(60_000)
+            stopped.await(60, TimeUnit.SECONDS)
             return
         }
         val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
