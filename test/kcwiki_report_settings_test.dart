@@ -3,6 +3,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/src/kcwiki_report/kcwiki_report_settings.dart';
 
 void main() {
+  test('wrong type never grants consent or prevents startup', () async {
+    SharedPreferences.setMockInitialValues({
+      'kcwiki.report.enabled.v2': 'true',
+      'kcwiki.report.enabled.v1': true,
+    });
+    final store = SharedPreferencesKcwikiReportSettingsStore();
+    final controller = await KcwikiReportController.load(store);
+    addTearDown(controller.dispose);
+    expect(controller.enabled, isFalse);
+    await controller.setEnabled(true);
+    expect(await store.loadEnabled(), isTrue);
+  });
+
+  test('a damaged status leaves valid reporting consent alone', () async {
+    SharedPreferences.setMockInitialValues({
+      'kcwiki.report.enabled.v2': true,
+      'kcwiki.report.status.v1': 17,
+    });
+    final controller = await KcwikiReportController.load(
+      SharedPreferencesKcwikiReportSettingsStore(),
+    );
+    addTearDown(controller.dispose);
+    expect(controller.enabled, isTrue);
+    expect(controller.status.failedCount, 0);
+    expect(controller.status.succeededCount, 0);
+  });
+
   test('legacy default-on preference requires renewed consent', () async {
     SharedPreferences.setMockInitialValues({'kcwiki.report.enabled.v1': true});
     final controller = await KcwikiReportController.load(

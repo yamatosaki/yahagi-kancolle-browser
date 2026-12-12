@@ -21,7 +21,7 @@ final class SharedPreferencesKcwikiReportSettingsStore
 
   @override
   Future<bool> loadEnabled() async =>
-      (await SharedPreferences.getInstance()).getBool(_enabledKey) ?? false;
+      (await SharedPreferences.getInstance()).get(_enabledKey) == true;
 
   @override
   Future<void> saveEnabled(bool enabled) async {
@@ -34,8 +34,8 @@ final class SharedPreferencesKcwikiReportSettingsStore
 
   @override
   Future<KcwikiReportStatus> loadStatus() async {
-    final raw = (await SharedPreferences.getInstance()).getString(_statusKey);
-    if (raw == null || raw.isEmpty) return const KcwikiReportStatus();
+    final raw = (await SharedPreferences.getInstance()).get(_statusKey);
+    if (raw is! String || raw.isEmpty) return const KcwikiReportStatus();
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return const KcwikiReportStatus();
