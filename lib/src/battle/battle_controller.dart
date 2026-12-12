@@ -404,7 +404,10 @@ final class BattleController extends ChangeNotifier
         // Practice can deliver an XP-only settlement without a rank.
         final experienceOnly =
             !data.containsKey('api_win_rank') &&
-            data['api_get_ship_exp'] is List;
+            data['api_get_ship_exp'] is List &&
+            (data['api_get_ship_exp'] as List).any(
+              (xp) => xp is int && xp >= 0,
+            );
         if (!experienceOnly &&
             BattleRank.parse(data['api_win_rank']) == BattleRank.unknown) {
           return false;
@@ -420,8 +423,29 @@ final class BattleController extends ChangeNotifier
               (path == '/kcsapi/api_req_practice/battle_result');
     }
     if (!_battlePaths.contains(path)) return true;
-    if (session.completed) return path == '/kcsapi/api_req_practice/battle';
     final data = event.decodedEnvelope?['api_data'];
+    if (session.completed) {
+      if (path == '/kcsapi/api_req_practice/battle') return true;
+      // After a gap, a different enemy roster can establish a fresh battle
+      // even if the navigation packet was lost. Never replay the old phase.
+      if (!_hasUntrustedPoiLedger ||
+          _lastBattleCapturedAt != null ||
+          data is! Map<String, Object?>) {
+        return false;
+      }
+      final ids = _fleetArray(data['api_ship_ke']);
+      final previous = _current?.enemyMain;
+      if (ids.isEmpty ||
+          previous == null ||
+          !ids.asMap().entries.any(
+            (e) =>
+                _int(e.value) > 0 &&
+                (e.key >= previous.length ||
+                    previous[e.key].masterId != _int(e.value)),
+          )) {
+        return false;
+      }
+    }
     return data is! Map<String, Object?> || !session.containsPhase(path, data);
   }
 
@@ -468,12 +492,18 @@ final class BattleController extends ChangeNotifier
     final map = _map(data);
     // Direct consumers do not necessarily dispatch through the pipeline.
     if (!allowsCaptureEvent(event.withDecodedEnvelope(envelope))) return;
-    if (event.path == '/kcsapi/api_req_practice/battle' &&
-        _session?.completed == true) {
+    final practiceStart = event.path == '/kcsapi/api_req_practice/battle';
+    final recoverAfterGap =
+        _battlePaths.contains(event.path) &&
+        _session?.completed == true &&
+        !practiceStart;
+    if ((practiceStart && _session != null) || recoverAfterGap) {
+      _archiveSession();
       _session = null;
       _predictionEngine = null;
       _current = null;
-      _context = const BattleContext(practice: true);
+      _context = BattleContext(practice: practiceStart);
+      if (recoverAfterGap) _clearSortieMapProgress();
     }
     if (event.path.startsWith('/kcsapi/api_req_practice/')) {
       _clearSortieMapProgress();

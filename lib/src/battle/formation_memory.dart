@@ -204,7 +204,9 @@ final class FormationMemoryController {
     final operation = _pendingSave
         .catchError((Object _) {})
         .then((_) => targetStore.save(snapshot));
-    _pendingSave = operation;
+    // The caller still receives the write error. A failed preference save
+    // must not poison idle and prevent all subsequent battle processing.
+    _pendingSave = operation.catchError((Object _) {});
     return operation;
   }
 }
