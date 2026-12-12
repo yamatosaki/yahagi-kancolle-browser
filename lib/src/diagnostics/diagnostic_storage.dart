@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:path/path.dart' as p;
+
 import 'diagnostic_event.dart';
 import 'diagnostic_privacy_policy.dart';
 
@@ -186,16 +188,18 @@ final class DiagnosticStorage implements DiagnosticSink {
     );
   }
 
-  static final _segmentName = RegExp(r'diagnostic-(\d+)-(\d+)\.jsonl$');
+  static final _segmentName = RegExp(r'^diagnostic-(-?\d+)-(\d+)\.jsonl$');
 
   Future<List<File>> _segments() async {
     if (!await directory.exists()) return <File>[];
     final files = <({File file, int timestamp, int sequence})>[];
     await for (final entity in directory.list(followLinks: false)) {
       if (entity is! File || !entity.path.endsWith('.jsonl')) continue;
-      final name = _segmentName.firstMatch(entity.path);
-      final timestamp = int.tryParse(name?[1] ?? '') ?? 0;
-      final sequence = int.tryParse(name?[2] ?? '') ?? 0;
+      final name = _segmentName.firstMatch(p.basename(entity.path));
+      if (name == null) continue;
+      final timestamp = int.tryParse(name[1]!);
+      final sequence = int.tryParse(name[2]!);
+      if (timestamp == null || sequence == null) continue;
       if (_sequence <= sequence) _sequence = sequence + 1;
       files.add((file: entity, timestamp: timestamp, sequence: sequence));
     }

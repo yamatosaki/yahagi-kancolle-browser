@@ -120,6 +120,46 @@ void main() {
     expect(recorder.bufferedEventCount, 0);
   });
 
+  test('automatic export expiry is confined to generated reports', () async {
+    await exports.create();
+    final now = DateTime.now().toUtc();
+    Future<File> old(String name, int hours) async {
+      final file = await File('${exports.path}/$name').writeAsString('keep');
+      await file.setLastModified(now.subtract(Duration(hours: hours)));
+      return file;
+    }
+
+    final note = await old('notes.json', 48);
+    final copy = await old('copy-Yahagi-Diagnostics-20260801-001122.json', 48);
+    final expired = await old('Yahagi-Diagnostics-20260801-001122.json', 25);
+    final recent = await old('Yahagi-Diagnostics-20260801-113355.json', 23);
+    final storage = DiagnosticStorage(directory: segments);
+    await storage.appendAll([
+      DiagnosticEvent.lifecycle(
+        occurredAt: now,
+        state: DiagnosticLifecycleState.started,
+        uptimeMs: 0,
+      ),
+    ]);
+    final service = DiagnosticExportService(
+      storage: storage,
+      exportDirectory: exports,
+      platform: FakeDiagnosticPlatformPort(),
+      appVersion: '1.0.4+5',
+      now: () => now,
+    );
+    final fresh = await service.exportAndShare();
+    expect(await expired.exists(), isFalse);
+    expect(await recent.exists(), isTrue);
+    expect(await note.exists(), isTrue);
+    expect(await copy.exists(), isTrue);
+    await service.clearGeneratedExports();
+    expect(await fresh.exists(), isFalse);
+    expect(await recent.exists(), isFalse);
+    expect(await note.readAsString(), 'keep');
+    expect(await copy.readAsString(), 'keep');
+  });
+
   test('exports and shares one parseable json file', () async {
     final storage = DiagnosticStorage(directory: segments);
     await storage.appendAll(<DiagnosticEvent>[

@@ -50,14 +50,23 @@ final class DiagnosticExportService {
     }
   }
 
-  Future<void> clearGeneratedExports() async {
+  static final _generatedName = RegExp(
+    r'^Yahagi-Diagnostics-\d{8}-\d{6}\.json$',
+  );
+
+  Stream<File> _generatedExports() async* {
     if (!await exportDirectory.exists()) return;
-    final generatedName = RegExp(r'^Yahagi-Diagnostics-\d{8}-\d{6}\.json$');
     await for (final entity in exportDirectory.list(followLinks: false)) {
       if (entity is File &&
-          generatedName.hasMatch(entity.uri.pathSegments.last)) {
-        await entity.delete();
+          _generatedName.hasMatch(entity.uri.pathSegments.last)) {
+        yield entity;
       }
+    }
+  }
+
+  Future<void> clearGeneratedExports() async {
+    await for (final file in _generatedExports()) {
+      await file.delete();
     }
   }
 
@@ -190,8 +199,8 @@ final class DiagnosticExportService {
 
   Future<void> _removeOldExports() async {
     final cutoff = _now().subtract(const Duration(hours: 24));
-    await for (final entity in exportDirectory.list()) {
-      if (entity is File && (await entity.lastModified()).isBefore(cutoff)) {
+    await for (final entity in _generatedExports()) {
+      if ((await entity.lastModified()).isBefore(cutoff)) {
         await entity.delete();
       }
     }

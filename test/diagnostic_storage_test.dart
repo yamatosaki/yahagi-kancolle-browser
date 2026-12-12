@@ -17,6 +17,40 @@ void main() {
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 
+  test(
+    'foreign jsonl records are never read, counted, pruned or cleared',
+    () async {
+      final now = DateTime.now().toUtc();
+      final storage = DiagnosticStorage(directory: directory, now: () => now);
+      final foreign = <File>[];
+      for (final name in [
+        'notes.jsonl',
+        'copy-diagnostic-1-0.jsonl',
+        'diagnostic-cat-1.jsonl',
+      ]) {
+        final file = await File(
+          '${directory.path}/$name',
+        ).writeAsString(_line(_event(99)));
+        foreign.add(file);
+      }
+      await storage.appendAll([_event(1)]);
+      expect((await storage.inspect()).segmentCount, 1);
+      expect(await storage.readRecords().toList(), [_event(1).toJson()]);
+      for (final file in foreign) {
+        await file.setLastModified(now.subtract(const Duration(days: 8)));
+      }
+      await storage.prune();
+      for (final file in foreign) {
+        expect(await file.exists(), isTrue);
+      }
+      await storage.clear();
+      expect((await storage.inspect()).segmentCount, 0);
+      for (final file in foreign) {
+        expect(await file.readAsString(), _line(_event(99)));
+      }
+    },
+  );
+
   test('batches disk work for events sharing an existing segment', () async {
     final first = _event(0);
     await DiagnosticStorage(directory: directory).appendAll([first]);
