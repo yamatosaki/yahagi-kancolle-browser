@@ -96,6 +96,9 @@ class BattleResultWarningOverlay extends StatefulWidget {
 class _BattleResultWarningOverlayState
     extends State<BattleResultWarningOverlay> {
   int _advanceCheckGeneration = 0;
+  // Consecutive results are checked serially. A later wire response can be
+  // rejected by the battle guard after an earlier result has been accepted.
+  int? _firstResultGeneration;
   int? _pendingSortieStartGeneration;
   AdvanceWarningTimingSettings? _pendingSortieTiming;
   int _metadataGeneration = 0;
@@ -394,10 +397,15 @@ class _BattleResultWarningOverlayState
 
     final scope = _accountSession.current;
     if (!scope.isKnown) return;
-    if (isResult || effectiveTiming.afterAdvance) {
-      _clearDamageControlNotice();
+    if (isResult) {
+      // Supersede pending navigation once, not every still-unverified result.
+      _firstResultGeneration ??= ++_advanceCheckGeneration;
+    } else {
+      _firstResultGeneration = null;
+      _advanceCheckGeneration++;
+      if (effectiveTiming.afterAdvance) _clearDamageControlNotice();
     }
-    final generation = ++_advanceCheckGeneration;
+    final generation = _advanceCheckGeneration;
     _pendingSortieStartGeneration =
         event.path == '/kcsapi/api_req_map/start' ||
             _pendingSortieTiming != null
@@ -426,6 +434,7 @@ class _BattleResultWarningOverlayState
   }
 
   void _invalidateWarning({bool preserveMetadata = false}) {
+    _firstResultGeneration = null;
     _advanceCheckGeneration += 1;
     if (preserveMetadata) {
       if (_pendingSortieTiming != null) {
@@ -601,11 +610,20 @@ class _BattleResultWarningOverlayState
               data['api_no'] == combat.currentNode,
         );
       }
-      if (generation != _advanceCheckGeneration || _warningSession.isMuted) {
+      if (_warningSession.isMuted) return;
+      final isResult = isPostBattleSafetyEvent(event);
+      if (isResult) {
+        final first = _firstResultGeneration;
+        if (first == null || generation < first) return;
+        // Only an accepted, non-terminal result can replace a prior warning.
+        _advanceCheckGeneration++;
+        _clearDamageControlNotice();
+      } else if (generation != _advanceCheckGeneration ||
+          !timing.afterAdvance) {
         return;
       }
-      if (!isPostBattleSafetyEvent(event) && !timing.afterAdvance) return;
-      _postBattlePresentation = isPostBattleSafetyEvent(event);
+      final presentationGeneration = _advanceCheckGeneration;
+      _postBattlePresentation = isResult;
       _warningEvent = event;
       _warningState = state;
       var trusted = false;
@@ -619,7 +637,12 @@ class _BattleResultWarningOverlayState
         damageControlStateTrusted: trusted,
       );
       if (ships.isNotEmpty) {
-        await _showAdvanceWarning(ships, generation, scope, captureGeneration);
+        await _showAdvanceWarning(
+          ships,
+          presentationGeneration,
+          scope,
+          captureGeneration,
+        );
       } else {
         _clearDamageControlNotice();
         _dismissWarningDialog();
