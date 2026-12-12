@@ -388,7 +388,8 @@ internal class GameModArchive(private val progress: GameModProgress? = null) {
                 logical.add(formats.first().copy(path = "coordinates/unmatched/$ordinal", supported = false,
                     reason = "coordinate_unmatched", sourcePaths = formats.flatMap { it.sourcePaths }.distinct()))
             } else {
-                val shipId = matched.single().substringAfter(':').toIntOrNull()?.toString()
+                // Match the persisted coordinate identity accepted by GameModRepository.readState.
+                val shipId = matched.single().substringAfter(':').toIntOrNull()?.takeIf { it in 1..9999 }?.toString()
                     ?: throw GameModException("invalid_coordinates", "Cannot bind coordinate metadata to a ship")
                 bound.getOrPut(shipId) { mutableListOf() }.addAll(parsed)
             }
