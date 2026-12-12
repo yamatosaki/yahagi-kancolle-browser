@@ -1144,6 +1144,7 @@ class LogbookDatabase extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> getSortieRecords({
     int limit = 50,
     int offset = 0,
+    ({int timestamp, int id})? before,
     SortieRecordQuery query = const SortieRecordQuery(),
   }) async {
     final db = await database;
@@ -1186,6 +1187,12 @@ class LogbookDatabase extends ChangeNotifier {
     if (rank.isNotEmpty) {
       clauses.add("record_type = 'battle' AND UPPER(rank) = ?");
       arguments.add(rank);
+    }
+    // Battle and resource IDs are independent. Page in the same order as
+    // the combined result, including entries sharing the same millisecond.
+    if (before != null) {
+      clauses.add('(timestamp < ? OR (timestamp = ? AND id < ?))');
+      arguments.addAll([before.timestamp, before.timestamp, before.id]);
     }
     final whereClause = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
     return db.rawQuery(

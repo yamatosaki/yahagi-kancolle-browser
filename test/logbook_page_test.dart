@@ -14,6 +14,77 @@ import 'package:yahagi_kancolle_browser/src/widgets/frozen_data_table.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final retained in [1, 50, 57]) {
+    testWidgets(
+      'sortie list bridges hidden burst over $retained retained entries',
+      (tester) async {
+        final db = await LogbookDatabase.openForTesting();
+        addTearDown(db.close);
+        final controller = BattleController(gameState: () => GameState.empty);
+        addTearDown(controller.dispose);
+        Future<void> insert(int i) => db.insertMapResourceRecord(
+          MapResourceLogEntry(
+            eventKey: 'offline-$i',
+            timestamp: DateTime.fromMillisecondsSinceEpoch(
+              i < retained ? 1000 : 2000,
+            ),
+            mapArea: 1,
+            mapNo: 1,
+            mapName: '1-1',
+            node: 1,
+            fuelDelta: 1,
+          ),
+        );
+        Future<void> show(bool visible) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              locale: const Locale('zh'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: LogbookPage(
+                  battleController: controller,
+                  database: db,
+                  workspaceVisible: visible,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        for (var i = 0; i < retained; i++) {
+          await insert(i);
+        }
+        const key = Key('logbook-table-sortie');
+        List<Object?> ids() =>
+            tester.widget<FrozenDataTable>(find.byKey(key)).verticalAnchorKeys!;
+        await show(true);
+        expect(ids(), hasLength(retained > 50 ? 50 : retained));
+        await show(false);
+        for (var i = retained; i < retained + 101; i++) {
+          await insert(i);
+        }
+        await show(true);
+        final all = await db.getSortieRecords(limit: 200);
+        expect(all, hasLength(retained + 101));
+        expect(ids(), all.take(ids().length).map((r) => r['id']));
+        expect(
+          ids().length,
+          greaterThanOrEqualTo(retained > 50 ? 151 : retained + 101),
+        );
+        final scroll = tester
+            .widget<ListView>(
+              find.byKey(const Key('logbook-sortie-body-scroll')),
+            )
+            .controller!;
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(ids(), all.map((r) => r['id']));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   for (final scale in [1.0, minimalUiScale]) {
     for (final occupied in [

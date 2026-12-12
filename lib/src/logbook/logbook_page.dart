@@ -537,15 +537,11 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
       if (!mounted || generation != _queryGeneration) return;
       // Bridge bursts larger than one page before joining the already loaded
       // rows. Every query remains bounded and uses the same filtered keyset.
-      final newestLoadedId = _records.isEmpty
-          ? null
-          : _records.first['id'] as int?;
-      if (widget.category != _LogbookCategory.sortie &&
-          newestLoadedId != null) {
+      if (_records.isNotEmpty) {
         var pageSize = latest.length;
         while (pageSize == _batchSize &&
-            (latest.last['id'] as int) > newestLoadedId) {
-          final next = await _queryRecords(beforeId: latest.last['id'] as int);
+            _isNewer(latest.last, _records.first)) {
+          final next = await _queryRecords(before: latest.last);
           if (!mounted || generation != _queryGeneration) return;
           latest.addAll(next);
           pageSize = next.length;
@@ -581,8 +577,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     _loading = true;
     final generation = _queryGeneration;
     try {
-      final beforeId = _records.isEmpty ? null : _records.last['id'] as int?;
-      final next = await _queryRecords(beforeId: beforeId);
+      final next = await _queryRecords(before: _records.lastOrNull);
       if (!mounted || generation != _queryGeneration) return;
       setState(() {
         _records.addAll(next);
@@ -767,37 +762,50 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     );
   }
 
-  Future<List<Map<String, dynamic>>> _queryRecords({int? beforeId}) =>
-      switch (widget.category) {
-        _LogbookCategory.sortie => widget.database.getSortieRecords(
-          limit: _batchSize,
-          offset: beforeId == null ? 0 : _records.length,
-          query: _sortieRecordQuery,
-        ),
-        _LogbookCategory.expedition => widget.database.getExpeditionRecords(
-          limit: _batchSize,
-          beforeId: beforeId,
-          query: _operationRecordQuery,
-        ),
-        _LogbookCategory.construction => widget.database.getConstructionRecords(
-          limit: _batchSize,
-          beforeId: beforeId,
-          query: _operationRecordQuery,
-        ),
-        _LogbookCategory.development => widget.database.getDevelopmentRecords(
-          limit: _batchSize,
-          beforeId: beforeId,
-          query: _operationRecordQuery,
-        ),
-        _LogbookCategory.retirement => widget.database.getRetirementRecords(
-          limit: _batchSize,
-          beforeId: beforeId,
-          query: _operationRecordQuery,
-        ),
-        _LogbookCategory.resource => Future.value(
-          const <Map<String, dynamic>>[],
-        ),
-      };
+  bool _isNewer(Map<String, dynamic> row, Map<String, dynamic> other) {
+    if (widget.category == _LogbookCategory.sortie) {
+      final time = row['timestamp'] as int;
+      final previous = other['timestamp'] as int;
+      if (time != previous) return time > previous;
+    }
+    return (row['id'] as int) > (other['id'] as int);
+  }
+
+  Future<List<Map<String, dynamic>>> _queryRecords({
+    Map<String, dynamic>? before,
+  }) {
+    final beforeId = before?['id'] as int?;
+    return switch (widget.category) {
+      _LogbookCategory.sortie => widget.database.getSortieRecords(
+        limit: _batchSize,
+        before: before == null
+            ? null
+            : (timestamp: before['timestamp'] as int, id: before['id'] as int),
+        query: _sortieRecordQuery,
+      ),
+      _LogbookCategory.expedition => widget.database.getExpeditionRecords(
+        limit: _batchSize,
+        beforeId: beforeId,
+        query: _operationRecordQuery,
+      ),
+      _LogbookCategory.construction => widget.database.getConstructionRecords(
+        limit: _batchSize,
+        beforeId: beforeId,
+        query: _operationRecordQuery,
+      ),
+      _LogbookCategory.development => widget.database.getDevelopmentRecords(
+        limit: _batchSize,
+        beforeId: beforeId,
+        query: _operationRecordQuery,
+      ),
+      _LogbookCategory.retirement => widget.database.getRetirementRecords(
+        limit: _batchSize,
+        beforeId: beforeId,
+        query: _operationRecordQuery,
+      ),
+      _LogbookCategory.resource => Future.value(const <Map<String, dynamic>>[]),
+    };
+  }
 
   List<Map<String, dynamic>> get _visibleRecords {
     return _records.where(_matchesFilter).toList(growable: false);
