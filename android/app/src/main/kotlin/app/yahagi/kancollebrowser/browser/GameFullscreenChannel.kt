@@ -59,7 +59,9 @@ internal class GameFullscreenChannel(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         if (call.method == "questNotice") {
             try {
-                if (noticeState.setQuestMessage(call.argument<String>("message").orEmpty())) {
+                val message = call.argument<String>("message").orEmpty()
+                val rows = call.argument<List<*>>("rows").orEmpty().filterIsInstance<String>()
+                if (noticeState.setQuestMessage(message, rows)) {
                     refreshNotice()
                 }
                 result.success(null)
@@ -313,9 +315,9 @@ internal class GameFullscreenChannel(
             root.addView(this)
         }
         // Damage-control notices are accepted only when all natural lines fit; never ellipsize.
-        view.maxLines = if (damageControl) Int.MAX_VALUE else 2
+        val rows = noticeState.displayQuestRows
+        view.maxLines = if (damageControl) Int.MAX_VALUE else rows.size.takeIf { it > 0 } ?: 2
         view.ellipsize = if (damageControl) null else TextUtils.TruncateAt.END
-        view.text = message
         val metrics = activity.resources.displayMetrics
         val content = fullscreenOverlayContentBounds(
             root.width.takeIf { it > 0 } ?: metrics.widthPixels,
@@ -323,6 +325,12 @@ internal class GameFullscreenChannel(
             requestedContentBounds,
         )
         val geometry = FullscreenQuestNoticeGeometry(content, density)
+        val rowWidth = (geometry.maxWidth - view.compoundPaddingLeft - view.compoundPaddingRight)
+            .coerceAtLeast(0).toFloat()
+        // A long category must fit in its own row before Android measures the whole bubble.
+        view.text = if (rows.isEmpty()) message else rows.joinToString("\n") { row ->
+            TextUtils.ellipsize(row, view.paint, rowWidth, TextUtils.TruncateAt.END).toString()
+        }
         view.maxWidth = geometry.maxWidth
         view.maxHeight = if (damageControl) Int.MAX_VALUE else geometry.maxHeight
         view.measure(

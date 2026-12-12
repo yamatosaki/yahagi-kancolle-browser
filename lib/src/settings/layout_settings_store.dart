@@ -47,6 +47,7 @@ abstract class LayoutSettingsStore {
   Future<List<String>> loadDashboardCardOrder();
   Future<void> saveDashboardCardOrder(List<String> order);
 
+  static const moraleBriefCardId = 'morale_brief';
   static const defaultDashboardCardOrder = <String>[
     'battle',
     'fleet',
@@ -57,7 +58,17 @@ abstract class LayoutSettingsStore {
     'quests',
     'pre_sortie',
     'sortie_experience',
+    moraleBriefCardId,
   ];
+
+  static List<String> includeMoraleBrief(List<String> order) {
+    if (order.contains(moraleBriefCardId)) return order;
+    final sortieExperience = order.indexOf('sortie_experience');
+    return List<String>.of(order)..insert(
+      sortieExperience < 0 ? order.length : sortieExperience + 1,
+      moraleBriefCardId,
+    );
+  }
 
   Future<List<String>> loadDashboardCardCollapsed();
   Future<void> saveDashboardCardCollapsed(List<String> collapsedIds);
@@ -80,6 +91,11 @@ abstract interface class InformationPanelSideSettingsStore {
 abstract interface class DashboardDisplayModeSettingsStore {
   Future<DashboardDisplayMode> loadDashboardDisplayMode();
   Future<void> saveDashboardDisplayMode(DashboardDisplayMode mode);
+}
+
+abstract interface class MoraleBriefCollapseSettingsStore {
+  Future<bool> loadMoraleBriefCollapsed();
+  Future<void> saveMoraleBriefCollapsed(bool collapsed);
 }
 
 abstract interface class WorkspaceMenuOrderSettingsStore {
@@ -176,6 +192,7 @@ class SharedPreferencesLayoutSettingsStore
     implements
         LayoutSettingsStore,
         DashboardDisplayModeSettingsStore,
+        MoraleBriefCollapseSettingsStore,
         ModuleDisplaySettingsStore,
         FleetDisplaySettingsStore,
         FleetMoraleMetricSettingsStore,
@@ -665,6 +682,7 @@ class SharedPreferencesLayoutSettingsStore
 
   static const _keyDashboardCardOrder = 'layout_dashboard_card_order';
   static const _keyDashboardCardCollapsed = 'layout_dashboard_card_collapsed';
+  static const _keyMoraleBriefCollapsed = 'layout_morale_brief_collapsed';
 
   @override
   Future<List<String>> loadDashboardCardOrder() async {
@@ -675,7 +693,10 @@ class SharedPreferencesLayoutSettingsStore
     if (list != null && list.isNotEmpty) {
       // Ensure all default keys are present in case we added new ones
       for (final key in LayoutSettingsStore.defaultDashboardCardOrder) {
-        if (list.contains(key)) continue;
+        if (key == LayoutSettingsStore.moraleBriefCardId ||
+            list.contains(key)) {
+          continue;
+        }
         if (key == 'land_base' && list.contains('fleet')) {
           list.insert(list.indexOf('fleet') + 1, key);
         } else if (key == 'sortie_experience' && list.contains('pre_sortie')) {
@@ -688,7 +709,7 @@ class SharedPreferencesLayoutSettingsStore
       list.removeWhere(
         (key) => !LayoutSettingsStore.defaultDashboardCardOrder.contains(key),
       );
-      return list;
+      return LayoutSettingsStore.includeMoraleBrief(list);
     }
     return List<String>.from(LayoutSettingsStore.defaultDashboardCardOrder);
   }
@@ -709,6 +730,18 @@ class SharedPreferencesLayoutSettingsStore
   Future<void> saveDashboardCardCollapsed(List<String> collapsedIds) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_keyDashboardCardCollapsed, collapsedIds);
+  }
+
+  @override
+  Future<bool> loadMoraleBriefCollapsed() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.get(_keyMoraleBriefCollapsed) != false;
+  }
+
+  @override
+  Future<void> saveMoraleBriefCollapsed(bool collapsed) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyMoraleBriefCollapsed, collapsed);
   }
 
   static const _keyDashboardCardHidden = 'layout_dashboard_card_hidden';

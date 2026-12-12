@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../battle/battle_models.dart';
 import '../bridge/captured_api_event.dart';
 import '../game_state/game_state.dart';
+import 'quest_progress_policy.dart';
 import 'quest_progress_rules.dart';
 
 abstract interface class QuestProgressStorage {
@@ -35,6 +36,8 @@ class QuestStepProgress {
   final int required;
 }
 
+typedef QuestFleetStepMatch = ({String description, List<int> fleetIds});
+
 /// Pure matching plus an ordered, account-scoped event ledger. No game requests.
 class QuestProgressEngine {
   QuestProgressEngine({
@@ -46,6 +49,7 @@ class QuestProgressEngine {
   final QuestProgressStorage storage;
   int _account = 0;
   int _generation = 0;
+  int _captureGeneration = 0;
   int? _restoringGeneration;
   final Map<int, _Record> _records = {};
   final Map<int, int> _ruleTypes = {};
@@ -194,8 +198,17 @@ class QuestProgressEngine {
     ];
   }
 
-  /// Null hides the hint when the rule or current fleet data is unavailable.
   List<int>? qualifyingFleetIds(int questId, GameState state) {
+    final matches = qualifyingFleetsByStep(questId, state);
+    if (matches == null) return null;
+    return {for (final step in matches) ...step.fleetIds}.toList()..sort();
+  }
+
+  /// Null hides the hint when the rule or current fleet data is unavailable.
+  List<QuestFleetStepMatch>? qualifyingFleetsByStep(
+    int questId,
+    GameState state,
+  ) {
     final goal = goals[questId];
     if (goal == null || !_knownGoalShape(goal) || state.memberId <= 0) {
       return null;
@@ -210,21 +223,30 @@ class QuestProgressEngine {
     final remodelGraph = steps.any(questStepUsesShipIds)
         ? _QuestShipRemodelGraph(state.masterShips)
         : null;
-    final qualifying = <int>[];
+    final qualifying = [for (final _ in steps) <int>[]];
     for (final fleet in fleets) {
       final ships = _fleetShips(state, fleet.shipIds);
       if (ships == null) return null;
       if (ships.isEmpty) continue;
       final shipIds = remodelGraph?.forShips(ships) ?? const <List<int>>[];
-      var allMatch = true;
-      for (final step in steps) {
-        final match = matchesQuestFleet(step, ships, shipIds: shipIds);
+      for (var i = 0; i < steps.length; i++) {
+        final match = matchesQuestFleet(
+          steps[i],
+          ships,
+          shipIds: shipIds,
+          fleetId: fleet.id,
+        );
         if (match == null) return null;
-        allMatch &= match;
+        if (match) qualifying[i].add(fleet.id);
       }
-      if (allMatch) qualifying.add(fleet.id);
     }
-    return qualifying..sort();
+    return [
+      for (var i = 0; i < steps.length; i++)
+        (
+          description: steps[i]['description']?.toString() ?? '',
+          fleetIds: qualifying[i]..sort(),
+        ),
+    ];
   }
 
   String periodFor(GameQuest quest, DateTime now) => questPeriodKey(
@@ -304,15 +326,8 @@ class QuestProgressEngine {
             }
           }
           _seen.addAll((data['seen'] as List? ?? []).whereType<String>());
-          // A result retransmission after a reconnect must not count twice.
-          _nodeToken = data['node']?.toString() ?? '';
-          _countedBattle = data['counted']?.toString() ?? '';
-          _fleetId = _int(data['fleet']);
-          _map = _int(data['map']);
-          _cell = _int(data['cell']);
-          _bossCell = _int(data['bossCell']);
-          _boss = data['boss'] == true;
-          _practice = data['practice'] as bool?;
+          // A previous session cannot establish which battle a new result
+          // belongs to. Only persisted counters and dedup tokens are restored.
         }
       }
     } catch (error) {
@@ -365,6 +380,7 @@ class QuestProgressEngine {
       resetSession();
       return next;
     }
+    final captureGeneration = _captureGeneration;
     final now = event.capturedAt.toUtc();
     final expiredPreviousIds = {
       if (previous.memberId == next.memberId)
@@ -449,7 +465,10 @@ class QuestProgressEngine {
       );
       final generation = _generation;
       next = await restoring;
-      if (generation != _generation) return next;
+      if (generation != _generation ||
+          captureGeneration != _captureGeneration) {
+        return next;
+      }
     }
     next = expire(next, now, project: false);
     final valid = {
@@ -460,6 +479,7 @@ class QuestProgressEngine {
     if (valid.length != next.quests.length) {
       next = next.copyWith(quests: valid, hasCompleteQuestData: false);
     }
+    if (event.path == '/kcsapi/api_start2/getData') _resetBattleContext();
     if (!RegExp(
       r'/(questlist|clearitemget|start|stop|next|battle|battleresult|battle_result|result|port|charge|createitem|createship|destroyship|remodel_slot|powerup|destroyitem2)$',
     ).hasMatch(event.path)) {
@@ -509,6 +529,15 @@ class QuestProgressEngine {
           } else if (steps.length == 1) {
             final s = steps.entries.single,
                 required = _int(steps.values.single['required']);
+            final interval = _resetInterval(goal);
+            if (interval != null) {
+              final period = questPeriodKey(interval, r.apiType, now);
+              if (r.countPeriod != period) {
+                r.counts[s.key] = _int(s.value['init']);
+                r.countPeriod = period;
+                r.blocked = false;
+              }
+            }
             final low = q.progressFlag == 2
                 ? (required * .8).ceil()
                 : q.progressFlag == 1
@@ -565,7 +594,14 @@ class QuestProgressEngine {
       }
       final record = _record(q, now);
       if (record.claimed) continue;
-      for (final s in goal.steps.entries) {
+      final steps = goal.steps;
+      final prerequisite = _dailyPrerequisite(goal);
+      for (final s in steps.entries) {
+        if (prerequisite != null &&
+            s.key != prerequisite &&
+            !_stepDone(record, prerequisite, steps[prerequisite]!)) {
+          continue;
+        }
         for (final e in progressEvents) {
           if (s.key.split('@').first != e.kind ||
               !matchesQuestStep(s.value, e)) {
@@ -613,6 +649,7 @@ class QuestProgressEngine {
       r.blocked =
           goal.revision > 0 &&
           !q.isServerCompleted &&
+          !_requiresSameDayPractice(goal) &&
           (q.progressCurrent ?? 0) > 0;
       r.countPeriod = questPeriodKey(
         _int(goal.raw['resetInterval']),
@@ -631,10 +668,14 @@ class QuestProgressEngine {
                 q.updatedAt!,
               ) !=
               r.countPeriod;
+      // Legacy aggregates have no evidence that these wins occurred on the
+      // same game day under the current formation rule.
+      final allowLegacyCount = !_requiresSameDayPractice(goal);
       for (final e in goal.steps.entries) {
         r.counts[e.key] = q.isServerCompleted
             ? _int(e.value['required'])
             : goal.steps.length == 1 &&
+                  allowLegacyCount &&
                   q.progressCurrent != null &&
                   (!expiredCount ||
                       q.progressCurrent! >= _int(e.value['required']))
@@ -662,19 +703,23 @@ class QuestProgressEngine {
     final scheduleChanged = previousGoal != null
         ? previousGoal.type != goal.type ||
               _resetInterval(previousGoal) != interval
-        : record.ruleFingerprint != null &&
-              (record.ruleType != goal.type ||
-                  record.resetInterval != interval);
+        : (record.ruleFingerprint != null && record.ruleType != goal.type) ||
+              record.resetInterval != interval;
     final countPeriod = interval == null
         ? null
         : questPeriodKey(interval, record.apiType, now);
+    final prerequisite = _dailyPrerequisite(goal);
     final previouslyComplete = previousGoal != null
-        ? _allDone(previousGoal, record)
+        ? _dailyStreakDone(previousGoal, record)
         : record.stepRequirements.isNotEmpty
-        ? record.stepRequirements.entries.every(
-            (step) => (record.counts[step.key] ?? 0) >= step.value,
-          )
-        : !changed && _allDone(goal, record);
+        ? prerequisite != null
+              ? record.stepRequirements.containsKey(prerequisite) &&
+                    (record.counts[prerequisite] ?? 0) >=
+                        record.stepRequirements[prerequisite]!
+              : record.stepRequirements.entries.every(
+                  (step) => (record.counts[step.key] ?? 0) >= step.value,
+                )
+        : !changed && _dailyStreakDone(goal, record);
     final expiredCount =
         interval != null &&
         record.countPeriod != countPeriod &&
@@ -688,6 +733,14 @@ class QuestProgressEngine {
           (record.ruleRevision < goal.revision &&
               record.counts.values.any((count) => count > 0));
     }
+    if (_requiresSameDayPractice(goal) &&
+        scheduleChanged &&
+        !record.claimed &&
+        !serverCompleted) {
+      // Starting a new streak from an empty counter can establish completion
+      // under the corrected same-day schedule.
+      record.blocked = false;
+    }
     final previousSteps = previousGoal == null
         ? record.stepFingerprints
         : _stepFingerprints(previousGoal);
@@ -697,7 +750,9 @@ class QuestProgressEngine {
       final required = _int(step.value['required']);
       final unchanged =
           previousSteps[step.key] == nextSteps[step.key] ||
-          (previousFingerprint == null && record.counts.containsKey(step.key));
+          (previousFingerprint == null &&
+              prerequisite == null &&
+              record.counts.containsKey(step.key));
       counts[step.key] = record.claimed || serverCompleted
           ? required
           : !scheduleChanged && !expiredCount && unchanged
@@ -726,7 +781,9 @@ class QuestProgressEngine {
     record.ruleType = goal.type;
     record.resetInterval = interval;
     record.period = questPeriodKey(goal.type, record.apiType, now);
-    record.countPeriod = countPeriod;
+    if (countPeriod == null || scheduleChanged || expiredCount) {
+      record.countPeriod = countPeriod;
+    }
     if (serverCompleted) record.blocked = false;
   }
 
@@ -746,7 +803,7 @@ class QuestProgressEngine {
     var changed = before != _records.length;
     for (final e in _records.entries) {
       final goal = goals[e.key], record = e.value;
-      if (goal == null || goal.raw['resetInterval'] == null) continue;
+      if (goal == null || _resetInterval(goal) == null) continue;
       final period = questPeriodKey(
         _int(goal.raw['resetInterval']),
         record.apiType,
@@ -754,12 +811,12 @@ class QuestProgressEngine {
       );
       if (record.countPeriod != period &&
           !record.claimed &&
-          !_allDone(goal, record)) {
+          !_dailyStreakDone(goal, record)) {
         record.counts.clear();
         record.blocked = false;
+        record.countPeriod = period;
         changed = true;
       }
-      record.countPeriod = period;
     }
     changed |= valid.length != state.quests.length;
     changed |= available.length != state.availableQuests.length;
@@ -775,11 +832,18 @@ class QuestProgressEngine {
 
   bool _allDone(QuestProgressGoal goal, _Record r) =>
       goal.steps.isNotEmpty &&
-      goal.steps.entries.every(
-        (s) =>
-            (r.counts[s.key] ?? _int(s.value['init'])) >=
-            _int(s.value['required']),
-      );
+      goal.steps.entries.every((s) => _stepDone(r, s.key, s.value));
+
+  bool _stepDone(_Record record, String key, Map<String, dynamic> step) =>
+      (record.counts[key] ?? _int(step['init'])) >= _int(step['required']);
+
+  bool _dailyStreakDone(QuestProgressGoal goal, _Record record) {
+    final prerequisite = _dailyPrerequisite(goal);
+    return prerequisite == null
+        ? _allDone(goal, record)
+        : _stepDone(record, prerequisite, goal.steps[prerequisite]!);
+  }
+
   GameState _project(GameState state, DateTime now) {
     final quests = Map<int, GameQuest>.of(state.quests);
     var changed = false;
@@ -792,8 +856,16 @@ class QuestProgressEngine {
         changed = true;
         continue;
       }
+      final steps = goal.steps;
+      final prerequisite = _dailyPrerequisite(goal);
+      if (goal.id == 317 && q.progressFlag > 0 && prerequisite != null) {
+        // C15's game-provided 50%/80% milestone establishes that its practice
+        // phase has finished, including when restoring a previously seen row.
+        // The milestone does not identify any individual sortie map.
+        record.counts[prerequisite] = _int(steps[prerequisite]!['required']);
+      }
       var count = 0, total = 0;
-      for (final s in goal.steps.entries) {
+      for (final s in steps.entries) {
         final required = _int(s.value['required']);
         total += required;
         count += (record.counts[s.key] ?? _int(s.value['init'])).clamp(
@@ -802,7 +874,7 @@ class QuestProgressEngine {
         );
       }
       if (q.isServerCompleted) {
-        for (final step in goal.steps.entries) {
+        for (final step in steps.entries) {
           record.counts[step.key] = _int(step.value['required']);
         }
         count = total;
@@ -945,7 +1017,12 @@ class QuestProgressEngine {
           QuestProgressEvent(
             kind,
             delta: delta,
-            options: {...options, ...?extra, 'shipIds': ?shipIds},
+            options: {
+              ...options,
+              'fleetId': _fleetId,
+              ...?extra,
+              'shipIds': ?shipIds,
+            },
             ships: ships,
           ),
         );
@@ -1011,6 +1088,7 @@ class QuestProgressEngine {
         return [];
       }
       _countedBattle = _nodeToken;
+      options['battleRank'] = rank;
       if (!practice && isCombinedSortie()) {
         ships = _sortieShips(previous, _fleetId, includeEscort: true);
       }
@@ -1117,6 +1195,12 @@ class QuestProgressEngine {
     _practice = null;
   }
 
+  /// Drop the unknown in-flight sortie without changing saved quest progress.
+  void interruptCaptureContinuity() {
+    _captureGeneration++;
+    _resetBattleContext();
+  }
+
   /// Invalidate in-flight restores without deleting this account's ledger.
   void resetSession() {
     _generation++;
@@ -1155,14 +1239,6 @@ class QuestProgressEngine {
       },
       'active': _active.values.map(_questToJson).toList(),
       'seen': _seen.toList(),
-      'node': _nodeToken,
-      'counted': _countedBattle,
-      'fleet': _fleetId,
-      'map': _map,
-      'cell': _cell,
-      'bossCell': _bossCell,
-      'boss': _boss,
-      'practice': _practice,
     });
     if (raw == _lastSaved) return;
     await storage.write(account, raw);
@@ -1208,7 +1284,13 @@ List<int> _ids(dynamic value) => (value?.toString() ?? '')
     .where((v) => v > 0)
     .toList();
 
-const _goalMetadata = {'type', 'revision', 'fuzzy', 'resetInterval'};
+const _goalMetadata = {
+  'type',
+  'revision',
+  'fuzzy',
+  'resetInterval',
+  'dailyPrerequisite',
+};
 const _supportedQuestEvents = {
   'battle',
   'battle_boss',
@@ -1246,6 +1328,16 @@ bool _knownGoalShape(QuestProgressGoal goal) =>
 int? _resetInterval(QuestProgressGoal goal) =>
     goal.raw['resetInterval'] == null ? null : _int(goal.raw['resetInterval']);
 
+String? _dailyPrerequisite(QuestProgressGoal goal) =>
+    switch (goal.raw['dailyPrerequisite']) {
+      final String key when goal.raw[key] is Map => key,
+      _ => null,
+    };
+
+bool _requiresSameDayPractice(QuestProgressGoal goal) =>
+    _resetInterval(goal) == 1 &&
+    goal.steps.keys.any((key) => key.startsWith('practice'));
+
 Map<int, QuestProgressGoal> _freezeGoals(
   Map<int, QuestProgressGoal> goals, {
   bool validate = false,
@@ -1259,7 +1351,9 @@ QuestProgressGoal _freezeGoal(
   QuestProgressGoal goal, {
   required bool validate,
 }) {
-  final raw = _freezeJson(goal.raw) as Map<String, dynamic>;
+  final raw =
+      _freezeJson(applyQuestProgressPolicy(id, goal.raw))
+          as Map<String, dynamic>;
   if (validate) {
     if (id <= 0 || goal.id != id) {
       throw FormatException('Invalid quest rule ID: $id');
@@ -1278,6 +1372,13 @@ QuestProgressGoal _freezeGoal(
     }
     if (raw.containsKey('fuzzy') && raw['fuzzy'] is! bool) {
       throw FormatException('Invalid quest rule $id.fuzzy');
+    }
+    final prerequisite = raw['dailyPrerequisite'];
+    if (raw.containsKey('dailyPrerequisite') &&
+        (prerequisite is! String ||
+            raw[prerequisite] is! Map ||
+            !raw.containsKey('resetInterval'))) {
+      throw FormatException('Invalid quest rule $id.dailyPrerequisite');
     }
     for (final step in raw.entries.where((e) => e.value is Map)) {
       final value = step.value as Map;
@@ -1298,16 +1399,21 @@ QuestProgressGoal _freezeGoal(
         'slotitemId',
         'mapcell',
         'materialShipType',
+        'fleetId',
         'flagshipId',
+        'flagshipExactId',
         'secondshipId',
         'escortshipId',
         'escortshipIdAll',
+        'distinctShipId',
+        'leadingShipIds',
         'flagship',
         'secondship',
         'escortship',
         'shipNamesAll',
         'flagshiptype',
         'escortshiptype',
+        'escortshiptypeAny',
         'flagshipclass',
         'secondshipclass',
         'escortshipclass',
@@ -1318,6 +1424,12 @@ QuestProgressGoal _freezeGoal(
             'Invalid quest constraint $id.${step.key}.$key',
           );
         }
+      }
+      if (value.containsKey('minRank') &&
+          !{'SS', 'S', 'A', 'B', 'C', 'D', 'E'}.contains(value['minRank'])) {
+        throw FormatException(
+          'Invalid quest constraint $id.${step.key}.minRank',
+        );
       }
       for (final key in ['fleetlimit', 'materialShipMinCount']) {
         if (value.containsKey(key) &&
@@ -1333,6 +1445,7 @@ QuestProgressGoal _freezeGoal(
         'escortship',
         'shipNamesAll',
         'escortshiptype',
+        'escortshiptypeAny',
         'escortshipclass',
       ]) {
         if (!value.containsKey(key)) continue;

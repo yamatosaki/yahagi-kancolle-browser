@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../widgets/app_segmented_style.dart';
 import 'composition_image_strings.dart';
+import 'morale_lookup_strings.dart';
 import 'sortie_map_query/sortie_map_query_strings.dart';
 import 'toolbox_mode.dart';
 import 'game_mods/game_mods_strings.dart';
@@ -61,12 +62,14 @@ class _ToolboxModeTabsState extends State<ToolboxModeTabs> {
       ToolboxMode.composition => CompositionImageStrings.of(context).title,
       ToolboxMode.expCalc => l10n.expCalculator,
       ToolboxMode.mapQuery => SortieMapQueryStrings.of(context).title,
+      ToolboxMode.moraleLookup => MoraleLookupStrings.of(context).title,
       ToolboxMode.mods => GameModsStrings.of(context).tabTitle,
       ToolboxMode.other => l10n.otherTools,
     };
+    const minimumStripWidth = 560.0;
     return Container(
       key: const Key('toolbox-mode-tabs'),
-      width: compact ? null : 480,
+      width: compact ? null : minimumStripWidth,
       height: compact ? 36 : 38,
       padding: compact ? const EdgeInsets.all(1) : AppSegmentedStyle.padding(),
       decoration: AppSegmentedStyle.decoration(context, compact: compact),
@@ -75,7 +78,10 @@ class _ToolboxModeTabsState extends State<ToolboxModeTabs> {
           controller: _scrollController,
           scrollDirection: Axis.horizontal,
           child: SizedBox(
-            width: constraints.maxWidth.clamp(480, double.infinity),
+            width: constraints.maxWidth.clamp(
+              minimumStripWidth,
+              double.infinity,
+            ),
             child: Row(
               children: [
                 for (final value in ToolboxMode.values)

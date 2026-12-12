@@ -1,4 +1,11 @@
 abstract final class GameCapturePathCatalog {
+  static const Set<String> fleetPresets = <String>{
+    '/kcsapi/api_get_member/preset_deck',
+    '/kcsapi/api_req_hensei/preset_register',
+    '/kcsapi/api_req_hensei/preset_delete',
+    '/kcsapi/api_req_hensei/preset_order_change',
+  };
+
   static const Set<String> gameState = <String>{
     '/kcsapi/api_start2/getData',
     '/kcsapi/api_port/port',
@@ -42,6 +49,7 @@ abstract final class GameCapturePathCatalog {
     '/kcsapi/api_req_hensei/change',
     '/kcsapi/api_req_hensei/combined',
     '/kcsapi/api_req_hensei/preset_select',
+    ...fleetPresets,
     '/kcsapi/api_req_kaisou/powerup',
     '/kcsapi/api_req_kaisou/marriage',
     '/kcsapi/api_req_kaisou/open_exslot',

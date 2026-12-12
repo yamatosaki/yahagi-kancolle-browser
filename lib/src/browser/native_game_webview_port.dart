@@ -18,6 +18,7 @@ final class MethodChannelNativeGameWebViewPort
     MethodChannel? channel,
     Stream<Object?>? eventStream,
     GameFrameReloadPort? frameReloadPort,
+    this.profileName,
     this.eventCancellationTimeout = const Duration(seconds: 2),
   }) : _channel =
            channel ?? const MethodChannel(nativeGameWebViewMethodChannelName),
@@ -36,6 +37,7 @@ final class MethodChannelNativeGameWebViewPort
   final MethodChannel _channel;
   final GameFrameReloadPort _frameReloadPort;
   final Stream<Object?> _eventStream;
+  final String? profileName;
   final Duration eventCancellationTimeout;
 
   StreamSubscription<Object?>? _eventSubscription;
@@ -83,6 +85,7 @@ final class MethodChannelNativeGameWebViewPort
     try {
       result = await _channel.invokeMethod<Object?>('create', <String, Object?>{
         'renderer': 'webgl',
+        if (profileName != null) 'profileName': profileName,
       });
     } catch (error, stackTrace) {
       await _cancelIgnoringError();

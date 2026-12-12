@@ -8,6 +8,13 @@ import 'package:yahagi_kancolle_browser/src/layout/hd_portrait_grid.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_store.dart';
 
+const _groupingModules = [
+  HdBottomModule('battle', 1),
+  HdBottomModule('fleet', 1),
+  HdBottomModule('morale_brief', 1),
+  HdBottomModule('land_base', 1),
+];
+
 void main() {
   testWidgets('one animated card does not repaint neighboring cards', (
     tester,
@@ -66,6 +73,7 @@ void main() {
           SharedPreferencesLayoutSettingsStore(),
         );
         addTearDown(controller.dispose);
+        await controller.placeHdPortraitModules(_groupingModules);
         var editing = false;
         await tester.pumpWidget(
           MaterialApp(
@@ -94,21 +102,21 @@ void main() {
             tester.getRect(find.byKey(ValueKey('hd-portrait-cell-$id')));
         final normalGroupHeight = rect('battle').height;
         final offsets = {
-          for (final id in ['battle', 'fleet', 'land_base', 'expedition'])
+          for (final id in ['battle', 'fleet', 'morale_brief', 'land_base'])
             id: rect(id).topLeft - rect('battle').topLeft,
         };
-        expect(rect('expedition').left, rect('fleet').left);
-        expect(rect('expedition').bottom, rect('battle').bottom);
+        expect(rect('land_base').left, rect('fleet').left);
+        expect(rect('land_base').bottom, rect('battle').bottom);
         await tester.longPress(
           find.byKey(const ValueKey('hd-portrait-cell-battle')),
         );
         await tester.pumpAndSettle();
         expect(rect('battle').height, lessThan(normalGroupHeight * .65));
         expect(rect('fleet').top, rect('battle').top);
-        expect(rect('expedition').left, rect('fleet').left);
-        expect(rect('expedition').top, rect('fleet').bottom + 8);
-        expect(rect('land_base').top, rect('battle').bottom + 8);
-        expect(rect('expedition').bottom, rect('battle').bottom);
+        expect(rect('land_base').left, rect('fleet').left);
+        expect(rect('land_base').top, rect('fleet').bottom + 8);
+        expect(rect('morale_brief').top, rect('battle').bottom + 8);
+        expect(rect('land_base').bottom, rect('battle').bottom);
         await tester.tap(find.byKey(const Key('dashboard-edit-done')));
         await tester.pumpAndSettle();
         for (final id in offsets.keys) {
@@ -125,6 +133,7 @@ void main() {
           SharedPreferencesLayoutSettingsStore(),
         );
         addTearDown(controller.dispose);
+        await controller.placeHdPortraitModules(_groupingModules);
         await tester.pumpWidget(
           MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -157,8 +166,8 @@ void main() {
         final tall = reverse ? 'fleet' : 'battle';
         final short = reverse ? 'battle' : 'fleet';
         expect(rect(tall).top, rect(short).top);
-        final stacked = reverse ? 'land_base' : 'expedition';
-        final following = reverse ? 'expedition' : 'land_base';
+        final stacked = reverse ? 'morale_brief' : 'land_base';
+        final following = reverse ? 'land_base' : 'morale_brief';
         expect(rect(stacked).left, rect(short).left);
         expect(rect(stacked).top, rect(short).bottom + 8);
         expect(rect(stacked).bottom, rect(tall).bottom);
@@ -273,9 +282,12 @@ void main() {
         tester.getSize(find.byKey(const ValueKey('body-fleet'))).height,
         30,
       );
-      final land = find.byKey(const ValueKey('card-land_base'));
-      expect(tester.getRect(land).left, tester.getRect(battle).left);
-      expect(tester.getRect(land).top, tester.getRect(fleetCell).bottom + 8);
+      final landBase = find.byKey(const ValueKey('card-land_base'));
+      expect(tester.getRect(landBase).left, tester.getRect(battle).left);
+      expect(
+        tester.getRect(landBase).top,
+        tester.getRect(fleetCell).bottom + 8,
+      );
       expect(find.byType(SingleChildScrollView), findsOneWidget);
       final halfWidth = tester.getSize(battle).width;
       await tester.longPress(battle);

@@ -1,6 +1,7 @@
 // ignore_for_file: use_null_aware_elements
 
 import '../theme/app_palette.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../localization/game_name_localizations.dart';
 
@@ -333,8 +334,11 @@ class _QuestCenterPageState extends State<QuestCenterPage> {
                 steps:
                     widget.controller.questProgress?.stepsFor(selected.id) ??
                     const [],
-                qualifyingFleetIds: widget.controller.questProgress
-                    ?.qualifyingFleetIds(selected.id, widget.controller.state),
+                qualifyingFleets: widget.controller.questProgress
+                    ?.qualifyingFleetsByStep(
+                      selected.id,
+                      widget.controller.state,
+                    ),
                 controller: _detailController,
                 tab: _detailTab,
                 onTabChanged: (index) {
@@ -870,7 +874,7 @@ class _QuestDetail extends StatelessWidget {
     this.onReturnToTarget,
     this.steps = const [],
     this.serverQuest,
-    this.qualifyingFleetIds,
+    this.qualifyingFleets,
   });
   final _QuestViewEntry entry;
   final String title, detail;
@@ -883,7 +887,7 @@ class _QuestDetail extends StatelessWidget {
   final VoidCallback? onBack, onReturnToTarget;
   final List<QuestStepProgress> steps;
   final GameQuest? serverQuest;
-  final List<int>? qualifyingFleetIds;
+  final List<QuestFleetStepMatch>? qualifyingFleets;
 
   @override
   Widget build(BuildContext context) {
@@ -1042,9 +1046,9 @@ class _QuestDetail extends StatelessWidget {
                   if (tab == 0) ...[
                     _DetailCard(
                       title: l10n.completionConditions,
-                      leading: switch (qualifyingFleetIds) {
-                        final ids? => _QualifyingFleets(
-                          fleetIds: ids,
+                      leading: switch (qualifyingFleets) {
+                        final matches? => _QualifyingFleets(
+                          matches: matches,
                           l10n: l10n,
                         ),
                         null => null,
@@ -1491,9 +1495,9 @@ class _StatusBadge extends StatelessWidget {
 }
 
 class _QualifyingFleets extends StatelessWidget {
-  const _QualifyingFleets({required this.fleetIds, required this.l10n});
+  const _QualifyingFleets({required this.matches, required this.l10n});
 
-  final List<int> fleetIds;
+  final List<QuestFleetStepMatch> matches;
   final AppLocalizations l10n;
 
   @override
@@ -1504,12 +1508,13 @@ class _QualifyingFleets extends StatelessWidget {
       l10n.questEligibleFleetThird,
       l10n.questEligibleFleetFourth,
     ];
-    return Wrap(
+    final heading = _detailCardHeadingStyle(context);
+    Widget row(String description, List<int> fleetIds) => Wrap(
       spacing: 6,
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text(l10n.questEligibleFleets, style: _detailCardHeadingStyle(context)),
+        Text(description, style: heading),
         if (fleetIds.isEmpty)
           _SmallTag(
             label: l10n.questNoEligibleFleet,
@@ -1523,6 +1528,18 @@ class _QualifyingFleets extends StatelessWidget {
               color: AppPalette.of(context).success,
               pill: true,
             ),
+      ],
+    );
+    final first = matches.first.fleetIds;
+    if (matches.every((match) => listEquals(match.fleetIds, first))) {
+      return row(l10n.questEligibleFleets, first);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(l10n.questEligibleFleets, style: heading),
+        for (final match in matches) row(match.description, match.fleetIds),
       ],
     );
   }

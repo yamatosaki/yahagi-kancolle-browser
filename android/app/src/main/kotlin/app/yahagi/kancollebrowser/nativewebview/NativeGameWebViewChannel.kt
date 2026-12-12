@@ -18,8 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal interface NativeGameWebViewHostOperations {
     val currentGeneration: Long?
+    val currentProfileName: String?
 
-    fun create(): Long?
+    fun create(profileName: String?): Long?
     fun setBounds(generation: Long, bounds: NativeGameWebViewBounds): Boolean
     fun setVisible(generation: Long, visible: Boolean): Boolean
     fun setStartupCard(generation: Long, card: NativeGameStartupCardData?): Boolean
@@ -41,7 +42,10 @@ internal class ActivityNativeGameWebViewHostOperations(
     override val currentGeneration: Long?
         get() = host.currentGeneration
 
-    override fun create(): Long? = host.create()
+    override val currentProfileName: String?
+        get() = host.currentProfileName
+
+    override fun create(profileName: String?): Long? = host.create(profileName)
 
     override fun setBounds(generation: Long, bounds: NativeGameWebViewBounds): Boolean =
         host.setBounds(generation, bounds)
@@ -53,6 +57,12 @@ internal class ActivityNativeGameWebViewHostOperations(
         host.setStartupCard(generation, card)
 
     override fun loadUri(uri: String) {
+        if (currentProfileName != null) {
+            val host = URI(uri).host?.trimEnd('.').orEmpty()
+            check(!host.equals("ooi.moe", true) && !host.endsWith(".ooi.moe", true)) {
+                "The OOI connector requires the default WebView profile."
+            }
+        }
         requireWebView().loadUrl(uri)
     }
 
@@ -89,6 +99,7 @@ internal class ActivityNativeGameWebViewHostOperations(
     }
 
     override fun clearSession(onComplete: (Exception?) -> Unit) {
+        check(currentProfileName == null) { "Close the selected account browser before clearing its login." }
         WebStorage.getInstance().deleteAllData()
         requireWebView().apply {
             clearFormData()
@@ -320,6 +331,7 @@ internal class NativeGameWebViewActivityAttachment internal constructor(
 internal class NativeGameWebViewChannel(
     private val operationTimeoutScheduler: NativeGameWebViewOperationTimeoutScheduler =
         NoOpNativeGameWebViewOperationTimeoutScheduler,
+    private val accountProfiles: NativeGameWebViewProfiles = AndroidNativeGameWebViewProfiles,
 ) : MethodChannel.MethodCallHandler,
     EventChannel.StreamHandler {
     private data class ActivityBinding(
@@ -339,6 +351,7 @@ internal class NativeGameWebViewChannel(
         val visible: Boolean? = null,
         val text: String? = null,
         val startupCard: NativeGameStartupCardData? = null,
+        val profileName: String? = null,
     )
 
     private data class PendingCall(
@@ -535,6 +548,10 @@ internal class NativeGameWebViewChannel(
             safeError(result, ACTIVITY_DESTROYED, "The Flutter engine has been destroyed.")
             return
         }
+        if (parsed.method == "accountProfilesSupported") {
+            safeSuccess(result, runCatching(accountProfiles::isSupported).getOrDefault(false))
+            return
+        }
         val binding = activityBinding
         binding?.unavailable?.let { unavailable ->
             safeError(result, unavailable.errorCode, unavailable.message)
@@ -646,10 +663,13 @@ internal class NativeGameWebViewChannel(
         val parsed = pending.parsed
         try {
             if (parsed.method == "create") {
+                if (parsed.profileName != null) {
+                    check(accountProfiles.isSupported()) { "Isolated game login profiles are unavailable." }
+                }
                 host.currentGeneration?.let { oldGeneration ->
                     check(host.destroy(oldGeneration)) { "Unable to destroy the previous native WebView" }
                 }
-                val generation = host.create()
+                val generation = host.create(parsed.profileName)
                 if (generation == null || generation < 0L) {
                     safeObserverCall(binding.lifecycleObserver::onCreateFailed)
                     error("Unable to create the native WebView")
@@ -659,6 +679,21 @@ internal class NativeGameWebViewChannel(
                     if (queued.attachmentId == null) queued.attachmentId = binding.token.id
                 }
                 finish(binding, pending) { safeSuccess(pending.result, generation) }
+                return
+            }
+
+            if (parsed.method == "clearAccountProfile") {
+                check(accountProfiles.isSupported()) { "Isolated game login profiles are unavailable." }
+                check(host.currentGeneration == null || host.currentProfileName != parsed.profileName) {
+                    "Close the selected account browser before clearing its login."
+                }
+                startClearSession(binding, pending) { complete ->
+                    try {
+                        accountProfiles.clear(parsed.profileName, complete)
+                    } catch (error: Exception) {
+                        complete(error)
+                    }
+                }
                 return
             }
 
@@ -720,7 +755,12 @@ internal class NativeGameWebViewChannel(
                     host.clearCache()
                     finishSuccess(binding, pending)
                 }
-                "clearSession" -> startClearSession(binding, pending, host)
+                "clearSession" -> {
+                    check(host.currentProfileName == null) {
+                        "Close the selected account browser before clearing its login."
+                    }
+                    startClearSession(binding, pending, host::clearSession)
+                }
                 "destroy" -> {
                     check(host.destroy(generation)) { "Unable to destroy the native WebView" }
                     finishSuccess(binding, pending)
@@ -749,7 +789,7 @@ internal class NativeGameWebViewChannel(
     private fun startClearSession(
         binding: ActivityBinding,
         pending: PendingCall,
-        host: NativeGameWebViewHostOperations,
+        clear: ((Exception?) -> Unit) -> Unit,
     ) {
         val version = ++asyncVersion
         val attachmentId = binding.token.id
@@ -760,8 +800,8 @@ internal class NativeGameWebViewChannel(
                 val activePending = weakPending.get() ?: return@schedule
                 weakChannel.get()?.onClearSessionWatchdog(version, attachmentId, activePending)
             }
-            host.clearSession { error ->
-                val activePending = weakPending.get() ?: return@clearSession
+            clear { error ->
+                val activePending = weakPending.get() ?: return@clear
                 weakChannel.get()?.onClearSessionComplete(version, attachmentId, activePending, error)
             }
         } catch (error: Exception) {
@@ -895,12 +935,23 @@ internal class NativeGameWebViewChannel(
     }
 
     private fun parseCall(call: MethodCall): ParsedCall {
+        if (call.method == "accountProfilesSupported" && call.arguments == null) {
+            return ParsedCall(call.method)
+        }
         val arguments = strictMap(call.arguments)
         return when (call.method) {
-            "create" -> {
-                requireExactKeys(arguments, setOf("renderer"))
-                if (arguments["renderer"] != "webgl") invalid("renderer must be webgl")
+            "accountProfilesSupported" -> {
+                requireExactKeys(arguments, emptySet())
                 ParsedCall(call.method)
+            }
+            "create" -> {
+                requireExactKeys(arguments - "profileName", setOf("renderer"))
+                if (arguments["renderer"] != "webgl") invalid("renderer must be webgl")
+                ParsedCall(call.method, profileName = optionalProfileName(arguments))
+            }
+            "clearAccountProfile" -> {
+                requireExactKeys(arguments - "profileName", emptySet())
+                ParsedCall(call.method, profileName = optionalProfileName(arguments))
             }
             "setBounds" -> {
                 requireExactKeys(arguments, setOf("generationId", "bounds"))
@@ -947,6 +998,12 @@ internal class NativeGameWebViewChannel(
                 ParsedCall(call.method, requireGeneration(arguments))
             }
         }
+    }
+
+    private fun optionalProfileName(arguments: Map<String, Any?>): String? {
+        val value = arguments["profileName"] ?: return null
+        return (value as? String)?.takeIf(::isValidGameProfileName)
+            ?: invalid("profileName must be a valid isolated profile identifier")
     }
 
     private fun parseStartupCard(raw: Any): NativeGameStartupCardData {
@@ -1181,6 +1238,7 @@ internal class NativeGameWebViewChannel(
         const val METHOD_CHANNEL_NAME = "app.yahagi.kancollebrowser/native_game_webview"
         const val EVENT_CHANNEL_NAME = "app.yahagi.kancollebrowser/native_game_webview_events"
         val SUPPORTED_METHODS = setOf(
+            "accountProfilesSupported",
             "create",
             "setBounds",
             "setVisible",
@@ -1194,6 +1252,7 @@ internal class NativeGameWebViewChannel(
             "fitGameScreen",
             "clearCache",
             "clearSession",
+            "clearAccountProfile",
             "destroy",
         )
         val BOUNDS_KEYS = setOf("left", "top", "width", "height", "devicePixelRatio")

@@ -100,6 +100,7 @@ import app.yahagi.kancollebrowser.diagnostics.DiagnosticPlatformHandler
 import app.yahagi.kancollebrowser.diagnostics.KanxyDiagnosticChannel
 import app.yahagi.kancollebrowser.diagnostics.KanxyDiagnosticStatus
 import app.yahagi.kancollebrowser.nativewebview.ActivityNativeGameWebViewHostOperations
+import app.yahagi.kancollebrowser.nativewebview.AndroidNativeGameWebViewProfiles
 import app.yahagi.kancollebrowser.nativewebview.ActivityWebViewHost
 import app.yahagi.kancollebrowser.nativewebview.NativeGameWebViewChannel
 import app.yahagi.kancollebrowser.nativewebview.NativeGameWarningDialogChannel
@@ -433,7 +434,6 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 override fun onRenderProcessGone() {
                     setKanxyHttpImageCacheWebView(null)
                     kanxyWebSocketObserver?.detach()
-                    gameCaptureBridge?.onRenderProcessGone()
                     nativeWebViewStartup?.onRenderProcessGone()
                 }
 
@@ -1250,6 +1250,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 contentRoot,
                 nativeChannel.eventSinkFor(nativeAttachment),
                 ::applyNativeGamePresentation,
+                onWebViewRetiring = { view -> gameCaptureBridge?.onWebViewRetiring(view) },
                 startupChecksEnabled = { gameStartupActivitySetting.enabled },
             )
         } catch (error: Exception) {
@@ -1388,6 +1389,9 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         val current = WebViewCompat.getWebViewClient(webView)
         if (current is GadgetBypassWebViewClient && current.ownerToken === gadgetBypassClientOwner) return
         val originalClient = if (current is GadgetBypassWebViewClient) current.originalClient else current
+        // Bind to the actual view on the UI thread, before interception starts on WebView's I/O thread.
+        val cookieManager = runCatching { AndroidNativeGameWebViewProfiles.cookiesFor(webView) }
+            .getOrNull() ?: return
 
         // AndroidX 1.16 exposes this documented feature but omits it from its StringDef.
         @SuppressLint("WrongConstant")
@@ -1420,6 +1424,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 needsKanxyScriptFallback = { view -> kanxyWebSocketObserver?.needsScriptFallback(view) == true },
                 isKanxyDiagnosticsEnabled = { kanxyDiagnosticChannel?.recording == true },
                 onKanxyMainScript = { status -> kanxyDiagnosticChannel?.record(status) },
+                fallbackCookieLookup = cookieManager::getCookie,
                 ownerToken = gadgetBypassClientOwner,
                 onDocumentStarted = { view ->
                     if (view !== nativeGameWebViewHost?.currentWebView) {

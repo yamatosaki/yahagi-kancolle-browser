@@ -19,6 +19,7 @@ const _titles = {
   'marriage': '誓约',
   'practiceExperience': '演习经验',
   'questCompletion': '任务达成',
+  'moraleRecovery': '士气查询',
 };
 
 Finder _kindSwitch(String kind) =>
@@ -81,6 +82,48 @@ void main() {
     expect(find.text('进入出击页时提示有大破舰的编队'), findsNothing);
     expect(find.text('削甲顶部提醒'), findsNothing);
     expect(find.text('智能进击损管提示'), findsNothing);
+  });
+
+  testWidgets('士气查询 appears once under 其他提醒 with a right-side switch', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'top_notice_kind_moraleRecovery': false,
+    });
+    final controller = await LayoutSettingsController.load(
+      SharedPreferencesLayoutSettingsStore(),
+    );
+    addTearDown(controller.dispose);
+    await _pumpSection(tester, controller);
+
+    final morale = _kindSwitch('moraleRecovery');
+    final quest = _kindSwitch('questCompletion');
+    final label = find.text('士气查询');
+    expect(label, findsOneWidget);
+    expect(morale, findsOneWidget);
+    expect(find.text('编队士气恢复'), findsNothing);
+    expect(
+      tester.getCenter(label).dy,
+      greaterThan(tester.getCenter(find.text('其他提醒')).dy),
+    );
+    expect(tester.getCenter(label).dy, greaterThan(tester.getCenter(quest).dy));
+    expect(
+      tester.getTopLeft(morale).dx,
+      greaterThan(tester.getTopRight(label).dx),
+    );
+    expect(tester.getCenter(morale).dx, tester.getCenter(quest).dx);
+    expect(tester.widget<Switch>(morale).value, isFalse);
+    expect(tester.widget<Switch>(quest).value, isTrue);
+
+    await tester.ensureVisible(morale);
+    await tester.pumpAndSettle();
+    await tester.tap(morale);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(morale).value, isTrue);
+    expect(tester.widget<Switch>(quest).value, isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('top_notice_kind_moraleRecovery'), isTrue);
+    expect(prefs.containsKey('top_notice_kind_questCompletion'), isFalse);
   });
 
   testWidgets('adjacent notice rows use the same divider style', (
@@ -204,7 +247,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final lastSwitch = _kindSwitch('questCompletion');
+      final lastSwitch = _kindSwitch('moraleRecovery');
       await tester.ensureVisible(lastSwitch);
       await tester.pumpAndSettle();
       expect(lastSwitch.hitTestable(), findsOneWidget);

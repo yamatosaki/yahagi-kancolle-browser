@@ -66,6 +66,40 @@ void main() {
     expect(restored.moduleDisplayFields('quests'), isEmpty);
   });
 
+  test(
+    'morale display choices persist independently of the quest briefing',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = SharedPreferencesLayoutSettingsStore();
+      const id = LayoutSettingsStore.moraleBriefCardId;
+      const defaults = {
+        'portrait',
+        'fleet',
+        'minimum-condition',
+        'recovery-countdown',
+      };
+      final settings = await LayoutSettingsController.load(store);
+      addTearDown(settings.dispose);
+      expect(settings.moduleDisplayFields(id), defaults);
+      await settings.setModuleDisplayFields('quests', {'progress'});
+      await settings.setModuleDisplayFields(id, {
+        'fleet',
+        'recovery-countdown',
+      });
+
+      final restored = await LayoutSettingsController.load(store);
+      addTearDown(restored.dispose);
+      expect(restored.moduleDisplayFields(id), {'fleet', 'recovery-countdown'});
+      expect(restored.moduleDisplayFields('quests'), {'progress'});
+      await restored.setModuleDisplayFields(id, {});
+
+      final allHidden = await LayoutSettingsController.load(store);
+      addTearDown(allHidden.dispose);
+      expect(allHidden.moduleDisplayFields(id), isEmpty);
+      expect(allHidden.moduleDisplayFields('quests'), {'progress'});
+    },
+  );
+
   testWidgets('quest field combinations preserve navigation at narrow widths', (
     tester,
   ) async {

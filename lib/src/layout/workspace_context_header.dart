@@ -413,7 +413,7 @@ class WorkspaceContextHeader extends StatelessWidget {
     if (workspaceIndex == 10) {
       return LayoutBuilder(
         builder: (context, constraints) {
-          // Keep six readable tabs; narrow headers scroll rather than shrink labels.
+          // Narrow headers scroll to keep the tool labels readable.
           final compact = constraints.maxWidth < 640;
           final tabs = ToolboxModeTabs(
             mode: toolboxMode,

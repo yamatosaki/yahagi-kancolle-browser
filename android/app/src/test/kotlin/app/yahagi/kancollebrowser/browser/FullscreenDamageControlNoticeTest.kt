@@ -26,6 +26,19 @@ class FullscreenDamageControlNoticeTest {
         assertEquals("quest B", state.displayMessage)
     }
 
+    @Test fun groupedRowsAreBoundedAndRestoreAfterDamageControl() {
+        val state = FullscreenNoticeState()
+        state.setQuestMessage("fallback", listOf("debuff\nmessage", "quest", "pending quest", "morale", "ignored"))
+        assertEquals(listOf("debuff message", "quest", "pending quest", "morale"), state.displayQuestRows)
+        state.setDamageControlNotice(15, "damage control")
+        assertTrue(state.displayQuestRows.isEmpty())
+        state.setQuestMessage("updated", listOf("debuff", "quest", "another quest", "another morale"))
+        assertTrue(state.clearDamageControlNotice(15))
+        assertEquals(listOf("debuff", "quest", "another quest", "another morale"), state.displayQuestRows)
+        state.setQuestMessage("legacy")
+        assertTrue(state.displayQuestRows.isEmpty())
+    }
+
     @Test fun anExpiredClearCannotRemoveANewerDamageControlNotice() {
         val state = FullscreenNoticeState()
         state.setDamageControlNotice(10, "old")

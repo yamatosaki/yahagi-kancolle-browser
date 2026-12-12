@@ -4179,6 +4179,81 @@ void main() {
     }
   });
 
+  for (final terminalType in ['renderProcessGone', 'destroyed']) {
+    testWidgets(
+      'profile startup reports $terminalType exactly once before bootstrap',
+      (tester) async {
+        final fixture = _SurfaceFixture();
+        _addLoadingTearDown(tester, fixture);
+        final network = Completer<GameSurfaceNetworkResult>();
+        fixture.orchestrator.networkCompleter = network;
+        final failures = <Object>[];
+        var preparations = 0;
+        await fixture.pump(
+          tester,
+          onProfileSurfaceFailure: failures.add,
+          onProfileSurfacePrepared: () => preparations++,
+        );
+        await _pumpUntil(
+          tester,
+          () => fixture.orchestrator.applyNetworkCalls == 1,
+        );
+
+        fixture.port.addEvent(_event('destroyed', generationId: 6));
+        await tester.pump();
+        expect(failures, isEmpty);
+
+        fixture.port.addEvent(
+          _event(
+            terminalType,
+            generationId: 7,
+            didCrash: terminalType == 'renderProcessGone' ? true : null,
+          ),
+        );
+        await tester.pump();
+        expect(network.isCompleted, isFalse);
+        expect(failures.single, isA<StateError>());
+
+        fixture.port.addEvent(_event('destroyed', generationId: 7));
+        network.complete(const GameSurfaceNetworkResult.success());
+        await tester.pump();
+        await tester.pump();
+
+        expect(failures, hasLength(1));
+        expect(preparations, 0);
+        expect(
+          fixture.port.calls.where((call) => call.startsWith('load:')),
+          isEmpty,
+        );
+      },
+    );
+  }
+
+  testWidgets('profile startup reports success only once after preparation', (
+    tester,
+  ) async {
+    final fixture = _SurfaceFixture();
+    _addLoadingTearDown(tester, fixture);
+    final failures = <Object>[];
+    var preparations = 0;
+    await fixture.pump(
+      tester,
+      onProfileSurfaceFailure: failures.add,
+      onProfileSurfacePrepared: () => preparations++,
+    );
+    await _pumpUntil(tester, () => preparations == 1);
+
+    fixture.port.addEvent(
+      _event('renderProcessGone', generationId: 7, didCrash: true),
+    );
+    fixture.port.addEvent(_event('destroyed', generationId: 7));
+    await tester.pump();
+
+    expect(preparations, 1);
+    expect(failures, isEmpty);
+    expect(fixture.statusController.loadState, WebViewLoadState.failed);
+  });
+
   testWidgets('a terminal event invalidates a pending page finish', (
     tester,
   ) async {
@@ -5414,6 +5489,8 @@ final class _SurfaceFixture {
     GameFrameRateRuntimePort Function()? frameRateRuntimePortFactory,
     void Function(bool didCrash)? onRenderProcessGone,
     void Function(GameLoadEvent event)? onLoadEvent,
+    VoidCallback? onProfileSurfacePrepared,
+    ValueChanged<Object>? onProfileSurfaceFailure,
     Widget Function(Widget child)? wrapSurface,
     Duration navigationTimeout = const Duration(seconds: 45),
     GameStartupActivityPort? startupActivityPort,
@@ -5444,6 +5521,8 @@ final class _SurfaceFixture {
               frameRateRuntimePortFactory: frameRateRuntimePortFactory,
               onRenderProcessGone: onRenderProcessGone,
               onLoadEvent: onLoadEvent,
+              onProfileSurfacePrepared: onProfileSurfacePrepared,
+              onProfileSurfaceFailure: onProfileSurfaceFailure,
               navigationTimeout: navigationTimeout,
               startupActivityPort: startupActivityPort,
               gameStartupCheckSettingsController:

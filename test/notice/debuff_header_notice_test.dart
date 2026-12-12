@@ -97,8 +97,8 @@ void main() {
       replacementKey: 'debuff-reminder-2',
     );
     await tester.pumpAndSettle();
-    // The Android bubble has two lines. New debuff cues must not be hidden
-    // below a backlog of task messages.
+    // The grouped bubble reserves rows for the latest debuff and both tasks.
+    expect(calls.last.arguments['rows'], ['新的削甲提示', '任务达成', '另一个任务达成']);
     expect(calls.last.arguments['message'], '新的削甲提示\n削甲提示\n任务达成\n另一个任务达成');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

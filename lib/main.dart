@@ -31,6 +31,7 @@ import 'src/audio/game_audio_controller.dart';
 import 'src/audio/game_audio_feedback.dart';
 import 'src/audio/game_audio_store.dart';
 import 'src/browser/game_browser_controller.dart';
+import 'src/browser/account_profile_surface_controller.dart';
 import 'src/browser/game_load_event.dart';
 import 'src/browser/gadget_bypass_controller.dart';
 import 'src/browser/gadget_bypass_store.dart';
@@ -104,6 +105,8 @@ import 'src/game_webview.dart';
 import 'src/native_activity_game_surface.dart';
 import 'src/game_state/game_state_controller.dart';
 import 'src/account/account_session.dart';
+import 'src/account/account_profiles.dart';
+import 'src/account/account_profile_capture_gate.dart';
 import 'src/backup/record_backup.dart';
 import 'src/localization/record_backup_strings.dart';
 import 'src/localization/game_name_catalog.dart';
@@ -190,6 +193,9 @@ import 'src/settings/game_startup_check_settings.dart';
 import 'src/settings/game_frame_refresh_shortcut_settings.dart';
 import 'src/browser/game_frame_refresh_shortcut_dialog.dart';
 import 'src/browser/game_frame_refresh_shortcut_action.dart';
+import 'src/toolbox/morale_lookup_controller.dart';
+import 'src/toolbox/morale_lookup_strings.dart';
+import 'src/toolbox/morale_brief_card.dart';
 import 'src/toolbox/toolbox_page.dart';
 import 'src/toolbox/game_mods/game_mods_controller.dart';
 import 'src/localization/runtime_message_text.dart';
@@ -218,6 +224,7 @@ Future<void> main() async {
   final accountSession = AccountSession.shared;
   LogbookDatabase.bindAccountSession(accountSession);
   late final GameApiEventPipeline gameApiEventPipeline;
+  late final MoraleLookupController moraleLookupController;
   late final GameCaptureController gameCaptureController;
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
@@ -311,6 +318,86 @@ Future<void> main() async {
       await gameCaptureController.invalidateSession();
     },
   );
+  const accountProfilePlatform = MethodChannelAccountProfiles();
+  final supportsAccountProfiles =
+      Platform.isAndroid &&
+      gameRenderingModeController.mode.usesActivityWebView &&
+      await accountProfilePlatform.isSupported();
+  final accountProfileSurface = supportsAccountProfiles
+      ? AccountProfileSurfaceController(
+          browser: browserController,
+          clearProfile: accountProfilePlatform.clear,
+          onRetiring: () {
+            gameApiEventPipeline.invalidatePendingEvents(
+              waitForLoginStart: true,
+            );
+            moraleLookupController.interruptCaptureContinuity();
+          },
+        )
+      : null;
+  final dmmEntry = GameConnector.yahagi.entryUri;
+  final accountProfiles = !Platform.isAndroid
+      ? null
+      : await AccountProfilesController.load(
+          store: const SharedPreferencesAccountProfilesStore(),
+          runtime: AccountProfileRuntime(
+            switchTo: (name) async {
+              final surface = accountProfileSurface;
+              if (surface == null) throw UnsupportedError('WebView profiles');
+              await surface.switchTo(name);
+            },
+            clear: (name) async {
+              final surface = accountProfileSurface;
+              if (surface == null) throw UnsupportedError('WebView profiles');
+              await surface.clear(name);
+            },
+          ),
+          useSavedProfile: accountProfileSurface != null,
+          available:
+              accountProfileSurface != null &&
+              browserController.homeUri == dmmEntry &&
+              captureModeController.captureEnabled,
+        );
+  if (accountProfileSurface != null && accountProfiles != null) {
+    if (browserController.homeUri == dmmEntry) {
+      accountProfileSurface.useInitialProfile(accountProfiles.profileName);
+    }
+    browserController.replaceHomeSurface = (target) async {
+      if (accountProfiles.busy || accountProfiles.adding) {
+        throw StateError('Finish the current account operation first');
+      }
+      final wasAvailable = accountProfiles.available;
+      final previousHome = browserController.homeUri;
+      final previousProfile = accountProfileSurface.profileName;
+      final isDmm = target == dmmEntry;
+      accountProfiles.setAvailable(
+        isDmm && captureModeController.captureEnabled,
+      );
+      try {
+        await accountProfileSurface.switchTo(
+          isDmm ? accountProfiles.profileName : null,
+          home: target,
+        );
+      } catch (error, stackTrace) {
+        accountProfiles.setAvailable(wasAvailable);
+        try {
+          await accountProfileSurface.switchTo(
+            previousProfile,
+            home: previousHome,
+          );
+        } catch (_) {
+          // Report the original switch failure after attempting restoration.
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+    };
+    captureModeController.addListener(() {
+      accountProfiles.setAvailable(
+        browserController.homeUri == dmmEntry &&
+            captureModeController.captureEnabled,
+      );
+    });
+  }
   final audioController = await GameAudioController.load(
     SharedPreferencesGameAudioStore(),
   );
@@ -615,6 +702,27 @@ Future<void> main() async {
     layoutSettingsController: layoutSettingsController,
     topNoticeController: headerNoticeController,
   );
+  moraleLookupController = MoraleLookupController(
+    accountSession: accountSession,
+    stateProvider: () => gameStateController.state,
+    waitForGameState: () => gameStateController.idle,
+    appliedPath: () => gameStateController.lastUpdatedPath,
+    waitForQueuedCapture: () async {
+      while (gameApiEventPipeline.pendingEventCount > 0) {
+        await gameApiEventPipeline.dispatchIdle;
+      }
+    },
+    hasLaterCapture: () => gameApiEventPipeline.pendingEventCount > 1,
+    preferences: await SharedPreferences.getInstance(),
+    onRecovery: (notice) => gameInfoNoticeController.postMoraleRecovery(
+      fleetName: notice.name,
+      minimumCondition: notice.minimumCondition,
+      estimated: notice.estimated,
+      watchId: notice.teamId,
+    ),
+    onClearTeam: gameInfoNoticeController.clearMoraleRecoveryFor,
+    onClearAll: gameInfoNoticeController.clearMoraleRecovery,
+  );
   final debuffReminderController = DebuffReminderController(
     accountSession: accountSession,
   );
@@ -628,10 +736,24 @@ Future<void> main() async {
   );
   await sortieExperienceController.initialize();
   gameApiEventPipeline = GameApiEventPipeline(
+    acceptForAccount: accountProfiles == null || accountProfileSurface == null
+        ? null
+        : AccountProfileCaptureGate(
+            accounts: accountProfiles,
+            surfaceAvailable: () =>
+                accountProfileSurface.acceptsCaptures &&
+                captureModeController.captureEnabled &&
+                (browserController.homeUri != dmmEntry ||
+                    accountProfileSurface.profileName ==
+                        accountProfiles.profileName),
+            captureSessionId: () => gameCaptureController.captureSessionId,
+            onInvalidPort: moraleLookupController.discardInvalidPort,
+          ).accept,
     settleGameState: () async {
       await gameStateController.idle;
       await battleController.idle;
       await gameStateController.idle;
+      await moraleLookupController.idle;
     },
     consumers: <GameApiEventConsumer>[
       ?kanxyGameRoute,
@@ -644,6 +766,7 @@ Future<void> main() async {
       battleController,
       newShipReminderController,
       gameInfoNoticeController,
+      moraleLookupController,
       debuffReminderController,
     ],
     onBackgroundDecodeFallback: (path) {
@@ -655,13 +778,23 @@ Future<void> main() async {
     },
   );
   gameCaptureController = GameCaptureController(
-    onAcceptedEvent: gameApiEventPipeline.add,
+    onAcceptedEvent: (event) {
+      if (accountProfileSurface?.acceptsCaptures == false) return;
+      gameApiEventPipeline.add(event);
+    },
     onCaptureInterrupted: () {
       kanxyGameRoute?.invalidateDocument();
       gameApiEventPipeline.invalidateQueuedEvents();
       battleController.invalidateCaptureContinuity();
     },
   );
+  if (accountProfiles != null && accountProfileSurface != null) {
+    unawaited(
+      accountProfiles.cleanupAbandonedProfile().catchError((Object _) {
+        debugPrint('Unable to clear an interrupted account setup.');
+      }),
+    );
+  }
   final releaseChecker = GitHubReleaseChecker();
   final gameMouseWheelSettingsController =
       await GameMouseWheelSettingsController.load();
@@ -851,6 +984,8 @@ Future<void> main() async {
     gameFrameRateSettingsController: gameFrameRateSettingsController,
     gameRenderingModeController: gameRenderingModeController,
     gameConnectorController: gameConnectorController,
+    accountProfilesController: accountProfiles,
+    accountProfileSurface: accountProfileSurface,
     backgroundGameRetentionController: backgroundGameRetentionController,
     appExitSettingsController: appExitSettingsController,
     displayModeController: displayModeController,
@@ -886,6 +1021,7 @@ Future<void> main() async {
     screenAwakeController: screenAwakeController,
     headerNoticeController: headerNoticeController,
     gameInfoNoticeController: gameInfoNoticeController,
+    moraleLookupController: moraleLookupController,
     gameMouseWheelSettingsController: gameMouseWheelSettingsController,
     gameStartupCheckSettingsController: gameStartupCheckSettingsController,
     shipSubtitleSettingsController: shipSubtitleSettingsController,
@@ -1168,6 +1304,8 @@ class YahagiApp extends StatelessWidget {
     this.gameFrameRateSettingsController,
     this.gameRenderingModeController,
     this.gameConnectorController,
+    this.accountProfilesController,
+    this.accountProfileSurface,
     this.backgroundGameRetentionController,
     this.appExitSettingsController,
     required this.displayModeController,
@@ -1201,6 +1339,7 @@ class YahagiApp extends StatelessWidget {
     this.screenAwakeController,
     this.headerNoticeController,
     this.gameInfoNoticeController,
+    this.moraleLookupController,
     this.gameMouseWheelSettingsController,
     this.gameStartupCheckSettingsController,
     this.gameFrameRefreshShortcutSettings,
@@ -1226,6 +1365,8 @@ class YahagiApp extends StatelessWidget {
   final GameFrameRateSettingsController? gameFrameRateSettingsController;
   final GameRenderingModeController? gameRenderingModeController;
   final GameConnectorController? gameConnectorController;
+  final AccountProfilesController? accountProfilesController;
+  final AccountProfileSurfaceController? accountProfileSurface;
   final BackgroundGameRetentionController? backgroundGameRetentionController;
   final AppExitSettingsController? appExitSettingsController;
   final DisplayModeController displayModeController;
@@ -1259,6 +1400,7 @@ class YahagiApp extends StatelessWidget {
   final ScreenAwakeController? screenAwakeController;
   final TopNoticeController? headerNoticeController;
   final GameInfoNoticeController? gameInfoNoticeController;
+  final MoraleLookupController? moraleLookupController;
   final GameMouseWheelSettingsController? gameMouseWheelSettingsController;
   final GameStartupCheckSettingsController? gameStartupCheckSettingsController;
   final GameFrameRefreshShortcutSettings? gameFrameRefreshShortcutSettings;
@@ -1349,6 +1491,8 @@ class YahagiApp extends StatelessWidget {
                         gameFrameRateSettingsController,
                     gameRenderingModeController: gameRenderingModeController,
                     gameConnectorController: gameConnectorController,
+                    accountProfilesController: accountProfilesController,
+                    accountProfileSurface: accountProfileSurface,
                     backgroundGameRetentionController:
                         backgroundGameRetentionController,
                     appExitSettingsController: appExitSettingsController,
@@ -1396,6 +1540,7 @@ class YahagiApp extends StatelessWidget {
                     gameScreenshotController: gameScreenshotController,
                     headerNoticeController: headerNoticeController,
                     gameInfoNoticeController: gameInfoNoticeController,
+                    moraleLookupController: moraleLookupController,
                     showDeveloperDiagnostics: showDeveloperDiagnostics,
                     diagnosticController: diagnosticController,
                     telemetryController: telemetryController,
@@ -1535,8 +1680,41 @@ class YahagiApp extends StatelessWidget {
     );
   }
 
-  Widget _buildNativeActivityGameSurface(Key key) => NativeActivityGameSurface(
+  Widget _buildNativeActivityGameSurface(Key key) {
+    final surface = accountProfileSurface;
+    if (surface == null) return _createNativeActivityGameSurface(key);
+    return ListenableBuilder(
+      key: key,
+      listenable: surface,
+      builder: (context, _) {
+        if (!surface.showsSurface) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return _createNativeActivityGameSurface(
+          ValueKey(surface.revision),
+          profileSurface: surface,
+          revision: surface.revision,
+        );
+      },
+    );
+  }
+
+  Widget _createNativeActivityGameSurface(
+    Key key, {
+    AccountProfileSurfaceController? profileSurface,
+    int revision = 0,
+  }) => NativeActivityGameSurface(
     key: key,
+    profileName: profileSurface?.profileName,
+    onProfileSurfacePrepared: profileSurface == null
+        ? null
+        : () => profileSurface.onPrepared(revision),
+    onProfileSurfaceFailure: profileSurface == null
+        ? null
+        : (error) => profileSurface.onCreateFailed(revision, error),
+    onProfileSurfaceRetired: profileSurface == null
+        ? null
+        : (cleanup) => profileSurface.onRetired(revision, cleanup),
     onGenerationChanged: nativeWebViewGenerationSink,
     onLoadEvent: (event) => _recordGameLoadEvent(
       event,
@@ -1591,6 +1769,10 @@ class YahagiApp extends StatelessWidget {
     if (event.phase == GameLoadPhase.navigationStarted) {
       kanxyGameRoute?.invalidateDocument();
     }
+    if (event.phase == GameLoadPhase.loginVisible &&
+        event.pageCategory == GamePageCategory.login) {
+      accountProfilesController?.markLoginRequired();
+    }
     final diagnostics = diagnosticController;
     if (diagnostics == null || !diagnostics.recorder.enabled) return;
     final mode =
@@ -1644,6 +1826,8 @@ class YahagiShell extends StatefulWidget {
     this.gameFrameRateSettingsController,
     this.gameRenderingModeController,
     this.gameConnectorController,
+    this.accountProfilesController,
+    this.accountProfileSurface,
     this.backgroundGameRetentionController,
     this.backgroundGameRetentionPort,
     this.appExitSettingsController,
@@ -1679,6 +1863,7 @@ class YahagiShell extends StatefulWidget {
     this.gameScreenshotController,
     this.headerNoticeController,
     this.gameInfoNoticeController,
+    this.moraleLookupController,
     this.fcdMapController,
     this.questCatalogController,
     this.questProgressRulesController,
@@ -1699,6 +1884,8 @@ class YahagiShell extends StatefulWidget {
   final GameFrameRateSettingsController? gameFrameRateSettingsController;
   final GameRenderingModeController? gameRenderingModeController;
   final GameConnectorController? gameConnectorController;
+  final AccountProfilesController? accountProfilesController;
+  final AccountProfileSurfaceController? accountProfileSurface;
   final BackgroundGameRetentionController? backgroundGameRetentionController;
   final BackgroundGameRetentionPort? backgroundGameRetentionPort;
   final AppExitSettingsController? appExitSettingsController;
@@ -1740,6 +1927,7 @@ class YahagiShell extends StatefulWidget {
   final GameScreenshotController? gameScreenshotController;
   final TopNoticeController? headerNoticeController;
   final GameInfoNoticeController? gameInfoNoticeController;
+  final MoraleLookupController? moraleLookupController;
   final bool showDeveloperDiagnostics;
   final DiagnosticController? diagnosticController;
   final TelemetryController? telemetryController;
@@ -1793,12 +1981,16 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       DevelopmentWorkbenchMode.calculator;
   SenkaCenterMode _senkaCenterMode = SenkaCenterMode.info;
   ToolboxMode _toolboxMode = ToolboxMode.export;
+  String? _moraleLookupTeamId;
+  late int _moraleLookupOpenRequest = 0;
   CompositionImageDraftController? _compositionDraftController;
   final GameModsController _gameModsController = GameModsController();
   final DevelopmentRepository _developmentRepository = DevelopmentRepository();
   BackgroundGameRetentionCoordinator? _backgroundGameRetentionCoordinator;
   GameReminderDialogPresentation? _headerResourceSettingsPresentation;
   bool? _headerResourceSettingsNative;
+  AccountProfileIssue? _lastAccountIssue;
+  int _lastSavedAccountCount = 0;
 
   AccountSession get _workspaceAccount =>
       widget.gameStateController.accountSession ?? AccountSession.shared;
@@ -1810,6 +2002,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _workspaceAccountScope = _workspaceAccount.current;
     _workspaceAccount.addListener(_resetAccountWorkspaceState);
+    _bindAccountProfiles(widget.accountProfilesController);
     _windowLayoutController.addListener(_onWindowLayoutChanged);
     unawaited(_windowLayoutController.initialize());
     unawaited(_gameModsController.initialize());
@@ -1846,6 +2039,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _workspaceAccount.removeListener(_resetAccountWorkspaceState);
+    widget.accountProfilesController?.removeListener(_onAccountProfilesChanged);
     _headerResourceSettingsPresentation?.cancel();
     widget.gameRenderingModeController?.removeListener(
       _onHeaderDialogModeChanged,
@@ -1875,6 +2069,15 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant YahagiShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(
+      oldWidget.accountProfilesController,
+      widget.accountProfilesController,
+    )) {
+      oldWidget.accountProfilesController?.removeListener(
+        _onAccountProfilesChanged,
+      );
+      _bindAccountProfiles(widget.accountProfilesController);
+    }
     final oldAccount =
         oldWidget.gameStateController.accountSession ?? AccountSession.shared;
     if (!identical(oldAccount, _workspaceAccount)) {
@@ -2040,6 +2243,9 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     widget.audioController.handleLifecycleState(state);
     widget.screenAwakeController?.handleLifecycleState(state);
     _backgroundGameRetentionCoordinator?.handleLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      widget.moraleLookupController?.refreshAfterQueuedCapture();
+    }
     _syncKanxyRouteReadiness();
   }
 
@@ -2158,6 +2364,52 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     }
   }
 
+  void _bindAccountProfiles(AccountProfilesController? profiles) {
+    _lastAccountIssue = profiles?.issue;
+    _lastSavedAccountCount = profiles?.accounts.length ?? 0;
+    profiles?.addListener(_onAccountProfilesChanged);
+  }
+
+  bool _hasProtectedAccountProfile() {
+    if (widget.accountProfileSurface?.profileName != null) return true;
+    // The old OOI logout clears the default WebView's cookies, which would
+    // also clear the DMM login that was migrated into that same profile.
+    return widget.browserController.homeUri == GameConnector.ooi.entryUri &&
+        (widget.accountProfilesController?.accounts.any(
+              (profile) => profile.profileName == null,
+            ) ??
+            false);
+  }
+
+  void _onAccountProfilesChanged() {
+    final profiles = widget.accountProfilesController;
+    if (profiles == null) return;
+    final issue = profiles.issue;
+    final issueChanged = _lastAccountIssue != issue;
+    final added = profiles.accounts.length > _lastSavedAccountCount;
+    _lastAccountIssue = issue;
+    _lastSavedAccountCount = profiles.accounts.length;
+    if (_workspaceIndex != 0 || (!added && (!issueChanged || issue == null))) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _workspaceIndex != 0) return;
+      final l10n = AppLocalizations.of(context)!;
+      final message = switch (issue) {
+        AccountProfileIssue.duplicateAccount => l10n.accountDuplicate,
+        AccountProfileIssue.identityMismatch => l10n.accountIdentityMismatch,
+        AccountProfileIssue.failed => l10n.accountOperationFailed,
+        null => l10n.accountAdded,
+      };
+      TopNotice.show(
+        context,
+        message: message,
+        tone: issue == null ? TopNoticeTone.success : TopNoticeTone.error,
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _resetAccountWorkspaceState() {
     final scope = _workspaceAccount.current;
     if (identical(scope, _workspaceAccountScope)) return;
@@ -2171,6 +2423,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       _expeditionCheckFleetId = null;
       _repairCenterInitialFleetId = null;
       _questCenterInitialQuestId = null;
+      _moraleLookupTeamId = null;
     });
     _questFilters.clear();
   }
@@ -2196,6 +2449,15 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       _fleetOpenRequest++;
     });
     _selectWorkspace(1);
+  }
+
+  void _openMoraleTeam(String teamId) {
+    setState(() {
+      _toolboxMode = ToolboxMode.moraleLookup;
+      _moraleLookupTeamId = teamId;
+      _moraleLookupOpenRequest++;
+    });
+    _selectWorkspace(10);
   }
 
   void _openDashboardLayoutSettings() {
@@ -3217,6 +3479,8 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                                 widget.toolbarController,
                                             gameSurface: gameSurfaceWrapper,
                                           );
+                                          final accountScope =
+                                              _workspaceAccountScope;
 
                                           Widget buildInfo({
                                             String? module,
@@ -3271,12 +3535,21 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                                 .sortieExperienceController,
                                             moraleRecoveryTimerController: widget
                                                 .moraleRecoveryTimerController,
+                                            moraleLookupController:
+                                                widget.moraleLookupController,
                                             battleController:
                                                 widget.battleController,
                                             battlePredictionSettingsController:
                                                 widget
                                                     .battlePredictionSettingsController,
                                             onOpenFleet: _openFleet,
+                                            onOpenMoraleTeam: (teamId) {
+                                              if (_workspaceAccount.isCurrent(
+                                                accountScope,
+                                              )) {
+                                                _openMoraleTeam(teamId);
+                                              }
+                                            },
                                             onOpenRepair: (destination) {
                                               setState(() {
                                                 _repairCenterMode =
@@ -3823,6 +4096,17 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                       8,
                                       1,
                                       SettingsPage(
+                                        accountProfilesController:
+                                            widget.accountProfilesController,
+                                        onOpenAccountGame: () =>
+                                            _selectWorkspace(0),
+                                        isAccountBattleActive: () => widget
+                                            .gameStateController
+                                            .state
+                                            .combatState
+                                            .isActive,
+                                        isAccountProfileBound:
+                                            _hasProtectedAccountProfile,
                                         layoutSettingsController:
                                             widget.layoutSettingsController,
                                         networkSettingsController:
@@ -3958,6 +4242,11 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                           mode: _toolboxMode,
                                           workspaceVisible:
                                               _workspaceIndex == 10,
+                                          moraleLookupController:
+                                              widget.moraleLookupController,
+                                          moraleTeamId: _moraleLookupTeamId,
+                                          moraleOpenTeamRequest:
+                                              _moraleLookupOpenRequest,
                                           gameModsController:
                                               _gameModsController,
                                           compositionDraftController:
@@ -4434,9 +4723,11 @@ class _InformationPanel extends StatefulWidget {
     required this.gameStateController,
     required this.sortieExperienceController,
     required this.moraleRecoveryTimerController,
+    this.moraleLookupController,
     required this.battleController,
     required this.battlePredictionSettingsController,
     required this.onOpenFleet,
+    required this.onOpenMoraleTeam,
     required this.onOpenRepair,
     required this.onOpenConstruction,
     required this.onOpenExpedition,
@@ -4468,9 +4759,11 @@ class _InformationPanel extends StatefulWidget {
   final GameStateController gameStateController;
   final SortieExperienceController? sortieExperienceController;
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
+  final MoraleLookupController? moraleLookupController;
   final BattleController battleController;
   final BattlePredictionSettingsController? battlePredictionSettingsController;
   final void Function(int fleetId, {int? shipId}) onOpenFleet;
+  final ValueChanged<String> onOpenMoraleTeam;
   final ValueChanged<RepairDestination> onOpenRepair;
   final VoidCallback onOpenConstruction;
   final VoidCallback onOpenExpedition;
@@ -4500,6 +4793,7 @@ class _InformationPanelState extends State<_InformationPanel> {
   IconData _tabIcon(String id) => switch (id) {
     'battle' => Icons.remove_red_eye_outlined,
     'fleet' => Icons.directions_boat_filled_outlined,
+    LayoutSettingsStore.moraleBriefCardId => Icons.schedule_rounded,
     'land_base' => Icons.flight_rounded,
     'expedition' => Icons.explore_outlined,
     'repair' => Icons.build_circle_outlined,
@@ -4628,9 +4922,13 @@ class _InformationPanelState extends State<_InformationPanel> {
                 )
                 .toList();
             final availableCards = validCards.where(
-              (id) =>
-                  id != 'sortie_experience' ||
+              (id) => switch (id) {
+                'sortie_experience' =>
                   widget.sortieExperienceController != null,
+                LayoutSettingsStore.moraleBriefCardId =>
+                  widget.moraleLookupController != null,
+                _ => true,
+              },
             );
             final visibleOrder = availableCards
                 .where(
@@ -4642,13 +4940,16 @@ class _InformationPanelState extends State<_InformationPanel> {
             final battleDisplayFields = widget.layoutSettingsController
                 .moduleDisplayFields('battle');
             Widget buildCard(String id) {
-              final isCollapsed = tabbed
-                  ? false
-                  : widget.hd
-                  ? editing || _hdCollapsed.contains(id)
-                  : editing || collapsedIds.contains(id);
+              final useHdCollapse =
+                  widget.hd && id != LayoutSettingsStore.moraleBriefCardId;
+              final isCollapsed =
+                  !tabbed &&
+                  (editing ||
+                      (useHdCollapse ? _hdCollapsed : collapsedIds).contains(
+                        id,
+                      ));
               void toggle() {
-                if (widget.hd) {
+                if (useHdCollapse) {
                   setState(() {
                     if (!_hdCollapsed.remove(id)) _hdCollapsed.add(id);
                   });
@@ -4705,6 +5006,38 @@ class _InformationPanelState extends State<_InformationPanel> {
                   onOpenShip: (fleetId, shipId) =>
                       widget.onOpenFleet(fleetId, shipId: shipId),
                 ),
+                LayoutSettingsStore.moraleBriefCardId
+                    when widget.moraleLookupController != null =>
+                  ListenableBuilder(
+                    listenable: widget.gameStateController,
+                    builder: (context, _) {
+                      final settings = widget.layoutSettingsController;
+                      final fields = settings.moduleDisplayFields(id);
+                      return MoraleBriefCard(
+                        state: widget.gameStateController.state,
+                        controller: widget.moraleLookupController,
+                        uiSize: settings.uiDisplaySize,
+                        flat: flat,
+                        collapsed: isCollapsed,
+                        showLogo: settings.moduleShowLogo(id),
+                        showName: settings.moduleShowName(id),
+                        showPortrait: fields.contains('portrait'),
+                        showFleetName: fields.contains('fleet'),
+                        showMinimumMorale: fields.contains('minimum-condition'),
+                        showCountdown: fields.contains('recovery-countdown'),
+                        workspaceActive: GameWorkspaceActive.of(context),
+                        onOpenTeam: editing ? null : widget.onOpenMoraleTeam,
+                        onToggle: editing ? null : toggle,
+                        onEditRequested: editing
+                            ? () => showModuleDisplaySettings(
+                                context,
+                                settings,
+                                id,
+                              )
+                            : null,
+                      );
+                    },
+                  ),
                 'land_base' => LandBaseSummaryCard(
                   showLogo: widget.layoutSettingsController.moduleShowLogo(
                     'land_base',
@@ -4927,6 +5260,10 @@ class _InformationPanelState extends State<_InformationPanel> {
                 editing: editing,
                 onEditingChanged: (value) =>
                     widget.onHdEditingChanged?.call(value),
+                excludedIds: {
+                  if (widget.moraleLookupController == null)
+                    LayoutSettingsStore.moraleBriefCardId,
+                },
                 cardBuilder: buildCard,
               );
             }
@@ -5040,6 +5377,10 @@ class _InformationPanelState extends State<_InformationPanel> {
                                     : switch (id) {
                                         'battle' => l10n.briefingTabForecast,
                                         'fleet' => l10n.briefingTabFleet,
+                                        LayoutSettingsStore.moraleBriefCardId =>
+                                          MoraleLookupStrings.of(
+                                            context,
+                                          ).briefTitle,
                                         'land_base' => l10n.briefingTabLandBase,
                                         'expedition' =>
                                           l10n.briefingTabExpedition,
@@ -5063,6 +5404,8 @@ class _InformationPanelState extends State<_InformationPanel> {
                                 title: switch (id) {
                                   'battle' => l10n.forecast,
                                   'fleet' => l10n.fleetBrief,
+                                  LayoutSettingsStore.moraleBriefCardId =>
+                                    MoraleLookupStrings.of(context).briefTitle,
                                   'land_base' => l10n.landBaseBrief,
                                   'expedition' => l10n.expeditionBrief,
                                   'repair' => l10n.repairBrief,

@@ -158,7 +158,7 @@ class _QuestCompletionFeedbackState extends State<QuestCompletionFeedback> {
                 gameNames(context).entityText(awaiting.first.title),
               )
             : l10n.questPendingConfirmationMultiNotice(awaiting.length);
-        _showNotice(message);
+        _showNotice(message, appendToCurrentBatch: recent.isNotEmpty);
       }
     });
     // A newly completed task can replace a claimed task without changing count.
@@ -166,15 +166,17 @@ class _QuestCompletionFeedbackState extends State<QuestCompletionFeedback> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _showNotice(String message) => QuestCompletionDrawerHost.show(
-    context,
-    message,
-    tone: TopNoticeTone.quest,
-    duration: Duration(
-      seconds: widget.layoutSettingsController.topNoticeDurationSeconds,
-    ),
-    appendWithin: const Duration(milliseconds: 500),
-  );
+  void _showNotice(String message, {bool appendToCurrentBatch = false}) =>
+      QuestCompletionDrawerHost.show(
+        context,
+        message,
+        tone: TopNoticeTone.quest,
+        duration: Duration(
+          seconds: widget.layoutSettingsController.topNoticeDurationSeconds,
+        ),
+        appendWithin: const Duration(milliseconds: 500),
+        appendToCurrentBatch: appendToCurrentBatch,
+      );
 
   String _period(GameQuest quest, DateTime now) =>
       widget.controller.questProgress?.periodFor(quest, now) ??

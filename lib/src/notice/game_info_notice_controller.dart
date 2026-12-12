@@ -17,6 +17,7 @@ import '../settings/layout_settings_controller.dart';
 import '../settings/top_notice_kind.dart';
 import '../toolbox/exp_calc/ship_exp_table.dart';
 import '../widgets/top_notice.dart';
+import 'morale_recovery_notice_strings.dart';
 
 typedef _FleetNoticeEmitter =
     void Function({required String message, required TopNoticeTone tone});
@@ -29,6 +30,7 @@ typedef _FleetNoticeEmitter =
 /// - Sortie checks (fleet damage, supply, and ship/equipment capacity)
 /// - Expedition checks (fleet damage and supply, and possible failure at launch)
 /// - Practice assistant (opponent base experience and training cruiser bonus)
+/// - Recovery of the lowest morale in a tracked fleet or saved formation
 class GameInfoNoticeController implements GameApiEventConsumer {
   GameInfoNoticeController({
     required this.stateProvider,
@@ -38,6 +40,7 @@ class GameInfoNoticeController implements GameApiEventConsumer {
     this.namesProvider,
   }) : _noticeScope = accountSession?.current {
     accountSession?.addListener(_onAccountChanged);
+    layoutSettingsController.addListener(_onNoticeSettingsChanged);
   }
 
   final GameState Function() stateProvider;
@@ -55,10 +58,17 @@ class GameInfoNoticeController implements GameApiEventConsumer {
     topNoticeController.hide();
   }
 
+  void _onNoticeSettingsChanged() {
+    if (!_isNoticeEnabled(TopNoticeKind.moraleRecovery)) {
+      clearMoraleRecovery();
+    }
+  }
+
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     accountSession?.removeListener(_onAccountChanged);
+    layoutSettingsController.removeListener(_onNoticeSettingsChanged);
   }
 
   Future<void> _queue = Future<void>.value();
@@ -141,6 +151,37 @@ class GameInfoNoticeController implements GameApiEventConsumer {
   bool _isNoticeEnabled(TopNoticeKind kind) =>
       layoutSettingsController.topNoticeEnabled &&
       layoutSettingsController.isTopNoticeKindEnabled(kind);
+
+  void postMoraleRecovery({
+    required String fleetName,
+    required int minimumCondition,
+    required bool estimated,
+    String? watchId,
+  }) {
+    if (_disposed || !_isNoticeEnabled(TopNoticeKind.moraleRecovery)) return;
+    postNotice(
+      message: moraleRecoveryNoticeMessage(
+        _getL10n().localeName,
+        fleetName: fleetName,
+        minimumCondition: minimumCondition,
+        estimated: estimated,
+      ),
+      tone: TopNoticeTone.moraleRecovery,
+      replacementKey: watchId == null ? null : _moraleNoticeKey(watchId),
+    );
+  }
+
+  void clearMoraleRecovery() {
+    if (_disposed) return;
+    topNoticeController.removeByTone(TopNoticeTone.moraleRecovery);
+  }
+
+  void clearMoraleRecoveryFor(String watchId) {
+    if (_disposed) return;
+    topNoticeController.removeByKey(_moraleNoticeKey(watchId));
+  }
+
+  static String _moraleNoticeKey(String watchId) => 'morale-recovery:$watchId';
 
   void postNotice({
     required String message,

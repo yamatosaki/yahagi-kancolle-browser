@@ -623,6 +623,22 @@ class Fleet {
   String get displayName => name.trim().isNotEmpty ? name.trim() : '第$id舰队';
 }
 
+class FleetPreset {
+  const FleetPreset({
+    required this.slot,
+    required this.name,
+    required this.shipIds,
+    required this.trackingId,
+  });
+
+  final int slot;
+  final String name;
+  final List<int> shipIds;
+
+  /// Local identity. The game can move a record to another numbered slot.
+  final String trackingId;
+}
+
 class RepairDock {
   const RepairDock({
     required this.id,
@@ -1058,6 +1074,9 @@ class GameState {
     this.ships = const <int, OwnedShip>{},
     this.slotItems = const <int, OwnedSlotItem>{},
     this.fleets = const <Fleet>[],
+    this.fleetPresets,
+    this.fleetPresetCapacity,
+    this.hasLiveFleetPresets = false,
     Map<int, Set<int>>? pendingExpeditionSupplyShipIds,
     this.repairDocks = const <RepairDock>[],
     this.constructionDocks = const <ConstructionDock>[],
@@ -1117,6 +1136,13 @@ class GameState {
   final Map<int, OwnedShip> ships;
   final Map<int, OwnedSlotItem> slotItems;
   final List<Fleet> fleets;
+
+  /// Null until a complete list has been observed or restored for this account.
+  final List<FleetPreset>? fleetPresets;
+  final int? fleetPresetCapacity;
+
+  /// A complete list has been received during the current capture session.
+  final bool hasLiveFleetPresets;
   final Map<int, Set<int>>? _pendingExpeditionSupplyShipIds;
 
   /// Ship IDs awaiting fuel and ammo data, grouped by the fleet they returned with.
@@ -1241,6 +1267,9 @@ class GameState {
     Map<int, OwnedShip>? ships,
     Map<int, OwnedSlotItem>? slotItems,
     List<Fleet>? fleets,
+    List<FleetPreset>? fleetPresets,
+    int? fleetPresetCapacity,
+    bool? hasLiveFleetPresets,
     Map<int, Set<int>>? pendingExpeditionSupplyShipIds,
     List<RepairDock>? repairDocks,
     List<ConstructionDock>? constructionDocks,
@@ -1290,6 +1319,9 @@ class GameState {
       ships: ships ?? this.ships,
       slotItems: slotItems ?? this.slotItems,
       fleets: fleets ?? this.fleets,
+      fleetPresets: fleetPresets ?? this.fleetPresets,
+      fleetPresetCapacity: fleetPresetCapacity ?? this.fleetPresetCapacity,
+      hasLiveFleetPresets: hasLiveFleetPresets ?? this.hasLiveFleetPresets,
       pendingExpeditionSupplyShipIds:
           pendingExpeditionSupplyShipIds ?? this.pendingExpeditionSupplyShipIds,
       repairDocks: repairDocks ?? this.repairDocks,

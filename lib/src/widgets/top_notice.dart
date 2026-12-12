@@ -13,6 +13,7 @@ enum TopNoticeTone {
   marriage,
   damageControl,
   debuff,
+  moraleRecovery,
 }
 
 const topNoticeKey = Key('top-notice');
@@ -40,9 +41,12 @@ class TopNoticeData {
 }
 
 class TopNoticeController extends ChangeNotifier {
+  TopNoticeController({this._clock});
+
   TopNoticeData? get current => _notices.isEmpty ? null : _notices.last;
   List<TopNoticeData> get notices => List.unmodifiable(_notices);
 
+  final DateTime Function()? _clock;
   final List<TopNoticeData> _notices = [];
   DateTime? _batchStartedAt;
   Timer? _timer;
@@ -50,7 +54,9 @@ class TopNoticeController extends ChangeNotifier {
   int _nextId = 0;
 
   static bool _hasOwnDeadline(TopNoticeTone tone) =>
-      tone == TopNoticeTone.quest || tone == TopNoticeTone.debuff;
+      tone == TopNoticeTone.quest ||
+      tone == TopNoticeTone.debuff ||
+      tone == TopNoticeTone.moraleRecovery;
 
   void show({
     required String message,
@@ -63,15 +69,17 @@ class TopNoticeController extends ChangeNotifier {
     String? replacementKey,
     bool showIcon = true,
   }) {
-    _timer?.cancel();
-    final now = DateTime.now();
+    final isMorale = tone == TopNoticeTone.moraleRecovery;
+    if (!isMorale) _timer?.cancel();
+    final now = _clock?.call() ?? DateTime.now();
     final append =
-        _notices.isNotEmpty &&
-        (appendToCurrentBatch ||
-            replacementKey != null ||
-            (appendWithin > Duration.zero &&
-                _batchStartedAt != null &&
-                now.difference(_batchStartedAt!) <= appendWithin));
+        isMorale ||
+        (_notices.isNotEmpty &&
+            (appendToCurrentBatch ||
+                replacementKey != null ||
+                (appendWithin > Duration.zero &&
+                    _batchStartedAt != null &&
+                    now.difference(_batchStartedAt!) <= appendWithin)));
     final id = _nextId++;
     final notice = TopNoticeData(
       id: id,
@@ -87,8 +95,8 @@ class TopNoticeController extends ChangeNotifier {
         _removeWhere((notice) => notice.replacementKey == replacementKey);
       }
     } else {
-      // Quest and debuff alerts keep their own deadlines while routine notices
-      // replace each other. A new quest still starts a fresh quest batch.
+      // Retained alerts keep their individual deadlines. A new quest still
+      // starts a fresh quest batch.
       _removeWhere(
         (notice) =>
             !_hasOwnDeadline(notice.tone) ||
@@ -105,29 +113,28 @@ class TopNoticeController extends ChangeNotifier {
         notifyListeners();
       });
     }
+    if (!isMorale) {
+      _timer = Timer(duration, () {
+        _timer = null;
+        if (!_removeWhere((notice) => !_hasOwnDeadline(notice.tone))) return;
+        _resetEmptyBatch();
+        notifyListeners();
+      });
+    }
     notifyListeners();
-    _timer = Timer(duration, () {
-      if (_notices.isEmpty || _nextId != id + 1) {
-        return;
-      }
-      _timer = null;
-      if (!_removeWhere((notice) => !_hasOwnDeadline(notice.tone))) return;
-      _resetEmptyBatch();
-      notifyListeners();
-    });
   }
 
   /// Removes a live-updating notice without dismissing unrelated messages.
-  void removeByKey(String replacementKey) {
-    if (!_removeWhere((notice) => notice.replacementKey == replacementKey)) {
-      return;
-    }
-    _resetEmptyBatch();
-    notifyListeners();
-  }
+  void removeByKey(String replacementKey) =>
+      _dismissWhere((notice) => notice.replacementKey == replacementKey);
 
-  void removeByTone(TopNoticeTone tone) {
-    if (!_removeWhere((notice) => notice.tone == tone)) return;
+  void removeByTone(TopNoticeTone tone) =>
+      _dismissWhere((notice) => notice.tone == tone);
+
+  void dismiss(int id) => _dismissWhere((notice) => notice.id == id);
+
+  void _dismissWhere(bool Function(TopNoticeData) shouldRemove) {
+    if (!_removeWhere(shouldRemove)) return;
     _resetEmptyBatch();
     notifyListeners();
   }
@@ -372,7 +379,8 @@ _TopNoticePalette _paletteFor(TopNoticeTone tone) {
       foreground: Colors.white,
       icon: Icons.info_outline_rounded,
     ),
-    TopNoticeTone.success => const _TopNoticePalette(
+    TopNoticeTone.success ||
+    TopNoticeTone.moraleRecovery => const _TopNoticePalette(
       background: Color(0xff173d3b),
       border: Color(0xff4fa79b),
       foreground: Color(0xffb9f1e8),

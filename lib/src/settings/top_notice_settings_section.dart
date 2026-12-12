@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 
+import '../notice/morale_recovery_notice_strings.dart';
 import '../theme/app_palette.dart';
 import 'layout_settings_controller.dart';
 import 'settings_ui_helpers.dart';
@@ -65,6 +66,10 @@ class TopNoticeSettingsSection extends StatelessWidget with SettingsUIHelpers {
             l10n.topNoticeKindPracticeExperience,
           ),
           (TopNoticeKind.questCompletion, l10n.topNoticeKindQuestCompletion),
+          (
+            TopNoticeKind.moraleRecovery,
+            moraleRecoveryNoticeSettingLabel(l10n.localeName),
+          ),
         ],
       ),
     ];

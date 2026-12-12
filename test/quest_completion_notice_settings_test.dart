@@ -110,7 +110,7 @@ void main() {
         final layout = await LayoutSettingsController.load(
           SharedPreferencesLayoutSettingsStore(),
         );
-        final notices = TopNoticeController();
+        final notices = TopNoticeController(clock: tester.binding.clock.now);
         addTearDown(game.dispose);
         addTearDown(layout.dispose);
         addTearDown(notices.dispose);
@@ -121,6 +121,7 @@ void main() {
           layoutSettingsController: layout,
           topNoticeController: notices,
         );
+        addTearDown(info.dispose);
         final pipeline = GameApiEventPipeline(
           consumers: [game, info],
           settleGameState: () => game.idle,
@@ -135,10 +136,12 @@ void main() {
         await pipeline.idle;
         expect(game.lastError, isNull);
         expect(game.state.quests[619]?.isCompleted, isTrue);
+        final resultMessage = succeeded ? '装备改修成功' : '装备改修失败';
+        expect(notices.current?.message, resultMessage);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text('任务达成：装备的改修强化'), findsOneWidget);
-        expect(find.text(succeeded ? '装备改修成功' : '装备改修失败'), findsOneWidget);
+        expect(find.text(resultMessage), findsOneWidget);
         expect(notices.notices, hasLength(2));
         await tester.pumpWidget(const SizedBox.shrink());
         notices.hide();

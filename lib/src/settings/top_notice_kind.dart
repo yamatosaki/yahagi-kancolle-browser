@@ -11,4 +11,5 @@ enum TopNoticeKind {
   marriage,
   practiceExperience,
   questCompletion,
+  moraleRecovery,
 }

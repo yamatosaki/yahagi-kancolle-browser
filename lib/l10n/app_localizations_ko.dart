@@ -674,6 +674,98 @@ class AppLocalizationsKo extends AppLocalizations {
   String get logoutAndClearDesc => '게임 로그인 상태를 지웁니다. 다음에 열 때 다시 로그인해야 합니다.';
 
   @override
+  String get accountManagement => '계정 관리';
+
+  @override
+  String get accountCurrent => '현재 계정';
+
+  @override
+  String get accountOthers => '다른 계정';
+
+  @override
+  String get accountNoCurrent => '로그인한 계정 없음';
+
+  @override
+  String accountSavedCount(int count) {
+    return '저장된 계정 $count개';
+  }
+
+  @override
+  String get accountAdd => '계정 추가';
+
+  @override
+  String get accountNewAlias => '새 계정';
+
+  @override
+  String get accountPendingAdd => '계정을 추가하는 중';
+
+  @override
+  String get accountPendingAddDescription =>
+      'DMM에 로그인하고 게임에 접속하세요. 제독 정보를 받으면 계정이 저장됩니다.';
+
+  @override
+  String get accountCancelAdd => '추가 취소';
+
+  @override
+  String get accountSaved => '저장됨';
+
+  @override
+  String get accountNeedsLogin => '다시 로그인 필요';
+
+  @override
+  String get accountLoggedIn => '로그인됨';
+
+  @override
+  String get accountRetryLogin => '다시 로그인';
+
+  @override
+  String get accountRename => '표시 이름 변경';
+
+  @override
+  String get accountAliasLabel => '계정 표시 이름';
+
+  @override
+  String get accountAliasRequired => '표시 이름을 입력하세요.';
+
+  @override
+  String get accountRemove => '이 기기에서 제거';
+
+  @override
+  String get accountRemoveTitle => '이 기기에서 계정을 제거할까요?';
+
+  @override
+  String accountRemoveDescription(String name) {
+    return '이 기기에 저장된 $name의 로그인 상태를 삭제합니다. 계정을 다시 추가하면 기존 기록을 볼 수 있습니다.';
+  }
+
+  @override
+  String get accountRemoved => '이 기기에서 계정을 제거했습니다.';
+
+  @override
+  String get accountOperationFailed => '계정 작업에 실패했습니다. 다시 시도하세요.';
+
+  @override
+  String get accountDuplicate => '이미 추가된 계정입니다.';
+
+  @override
+  String get accountIdentityMismatch => '선택한 계정으로 로그인하세요.';
+
+  @override
+  String get accountAdded => '계정을 추가했습니다. 계정 관리에서 표시 이름을 변경할 수 있습니다.';
+
+  @override
+  String get accountUseExisting => '저장된 계정으로 전환';
+
+  @override
+  String accountSelected(String name) {
+    return '현재 계정 $name';
+  }
+
+  @override
+  String get accountManagementUnavailable =>
+      '이 계정을 관리하려면 Yahagi(DMM 공식) 연결과 기본 게임 화면을 사용하고 데이터 수집을 켜세요.';
+
+  @override
   String get clearQuestCache => '임무 데이터 캐시 삭제';
 
   @override
@@ -2991,6 +3083,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get gameConnectorNavigationFailed =>
       '연결은 저장했지만 로그인 페이지를 열지 못했습니다. 다시 시도해 주세요.';
+
+  @override
+  String get gameConnectorNavigationRestored =>
+      '선택한 연결을 열 수 없어 이전 연결 설정을 복원했습니다.';
 
   @override
   String get kcwikiReportSection => 'KCWiki 데이터 기여';

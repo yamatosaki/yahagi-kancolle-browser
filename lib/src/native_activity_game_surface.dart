@@ -241,6 +241,10 @@ final class NativeActivityGameSurface extends StatefulWidget {
     this.onGenerationChanged,
     this.onRenderProcessGone,
     this.onLoadEvent,
+    this.profileName,
+    this.onProfileSurfacePrepared,
+    this.onProfileSurfaceFailure,
+    this.onProfileSurfaceRetired,
     this.networkSettingsController,
     this.captureModeController,
     this.audioController,
@@ -277,6 +281,10 @@ final class NativeActivityGameSurface extends StatefulWidget {
   final void Function(int)? onGenerationChanged;
   final void Function(bool didCrash)? onRenderProcessGone;
   final void Function(GameLoadEvent event)? onLoadEvent;
+  final String? profileName;
+  final VoidCallback? onProfileSurfacePrepared;
+  final ValueChanged<Object>? onProfileSurfaceFailure;
+  final ValueChanged<Future<void>>? onProfileSurfaceRetired;
   final NetworkSettingsController? networkSettingsController;
   final CaptureModeController? captureModeController;
   final GameAudioController? audioController;
@@ -342,6 +350,8 @@ final class _NativeActivityGameSurfaceState
   Future<void>? _networkRetryFuture;
   Future<void>? _visibilitySyncFuture;
   Future<void>? _captureReconfigureFuture;
+  Future<void>? _retiringResources;
+  bool _profileSurfaceOutcomeSent = false;
   int _captureRevision = 0;
   int _visibilityRevision = 0;
   int _processedVisibilityRevision = 0;
@@ -970,7 +980,11 @@ final class _NativeActivityGameSurfaceState
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return null;
     }
-    return MethodChannelNativeActivityGameWebViewPort();
+    return MethodChannelNativeActivityGameWebViewPort(
+      delegate: MethodChannelNativeGameWebViewPort(
+        profileName: widget.profileName,
+      ),
+    );
   }
 
   Future<void> _start(NativeActivityGameWebViewPort port) async {
@@ -991,6 +1005,7 @@ final class _NativeActivityGameSurfaceState
     } catch (error, stackTrace) {
       debugPrint('Native game surface startup failed: $error\n$stackTrace');
       if (_matchesAttempt(port, operationEpoch)) {
+        if (creating) _reportProfileSurfaceFailure(error);
         if (creating && error is TimeoutException) {
           _retireTimedOutCreate(port);
         }
@@ -1026,21 +1041,21 @@ final class _NativeActivityGameSurfaceState
       'destroy',
       timeout: _cleanupTimeout,
     );
-    unawaited(
-      Future.wait(<Future<void>>[
-        nativeCleanup,
-        if (subscription != null)
-          _runBoundedCleanup(
-            subscription.cancel,
-            'event cancellation',
-            timeout: _cleanupTimeout,
-          ),
-        _disposeStartupOrchestrator(
-          _startupOrchestrator,
+    final cleanup = Future.wait(<Future<void>>[
+      nativeCleanup,
+      if (subscription != null)
+        _runBoundedCleanup(
+          subscription.cancel,
+          'event cancellation',
           timeout: _cleanupTimeout,
         ),
-      ]),
-    );
+      _disposeStartupOrchestrator(
+        _startupOrchestrator,
+        timeout: _cleanupTimeout,
+      ),
+    ]).then<void>((_) {});
+    _retiringResources = cleanup;
+    unawaited(cleanup);
   }
 
   Future<void> _schedulePostCreateBootstrap(
@@ -1119,13 +1134,23 @@ final class _NativeActivityGameSurfaceState
       if (!_matchesGeneration(port, generationId, operationEpoch)) return;
       final settings = widget.networkSettingsController?.settings;
       if (!result.success && settings?.mode != NetworkMode.system) {
+        _reportProfileSurfaceFailure(
+          StateError('Could not prepare networking for this profile'),
+        );
         _reportStartupNetworkFailure(result);
         return;
       }
       await _continueStartupAfterNetwork(port, generationId, operationEpoch);
+      if (_matchesGeneration(port, generationId, operationEpoch) &&
+          (_navigationIssued || _navigationAcknowledged) &&
+          !_profileSurfaceOutcomeSent) {
+        _profileSurfaceOutcomeSent = true;
+        widget.onProfileSurfacePrepared?.call();
+      }
     } catch (error, stackTrace) {
       debugPrint('Native game surface startup failed: $error\n$stackTrace');
       if (_matchesAttempt(port, operationEpoch)) {
+        _reportProfileSurfaceFailure(error);
         _setFatalError(nativeWebViewStartupErrorMessage(error));
       }
     }
@@ -1458,6 +1483,9 @@ final class _NativeActivityGameSurfaceState
         return;
       case NativeGameWebViewEventType.destroyed:
         widget.toolbarController.onStageChanged(GameSurfaceStage.login);
+        _reportProfileSurfaceFailure(
+          StateError('The WebView was destroyed during startup'),
+        );
         _invalidateOperations(fatal: true);
         _generationId = null;
         widget.onGenerationChanged?.call(-1);
@@ -1764,11 +1792,18 @@ final class _NativeActivityGameSurfaceState
   }
 
   void _setFatalError(String message) {
+    _reportProfileSurfaceFailure(StateError(message));
     _emitLoadEvent(GameLoadPhase.failed, isMainFrame: true);
     _frameRateRuntimeController?.onPageStarted();
     _pageReady = false;
     _invalidateOperations(fatal: true);
     _notifyFatalError(message);
+  }
+
+  void _reportProfileSurfaceFailure(Object error) {
+    if (_profileSurfaceOutcomeSent) return;
+    _profileSurfaceOutcomeSent = true;
+    widget.onProfileSurfaceFailure?.call(error);
   }
 
   void _notifyFatalError(String message) {
@@ -2049,6 +2084,7 @@ final class _NativeActivityGameSurfaceState
   ) async {
     if (_visibilityFatalCleanupStarted || !identical(_port, port)) return;
     _visibilityFatalCleanupStarted = true;
+    _reportProfileSurfaceFailure(error);
     debugPrint('Native game surface could not be hidden: $error\n$stackTrace');
     _setFatalError('原生 WebView 无法安全隐藏，已终止该模式。');
     _generationId = null;
@@ -2064,7 +2100,9 @@ final class _NativeActivityGameSurfaceState
     }
     final subscription = _eventSubscription;
     _eventSubscription = null;
-    await _disposeNativeResources(subscription, port);
+    final cleanup = _disposeNativeResources(subscription, port);
+    _retiringResources = cleanup;
+    await cleanup;
   }
 
   void _onNetworkSettingsChanged() {
@@ -2439,13 +2477,12 @@ final class _NativeActivityGameSurfaceState
     widget.captureModeController?.removeListener(_onCaptureModeChanged);
     _pendingEvents.clear();
     final port = _port;
+    Future<void>? cleanup = _retiringResources;
     if (port == null) {
       if (!_visibilityFatalCleanupStarted && !_createTimeoutCleanupStarted) {
-        unawaited(
-          _disposeStartupOrchestrator(
-            _startupOrchestrator,
-            timeout: _cleanupTimeout,
-          ),
+        cleanup = _disposeStartupOrchestrator(
+          _startupOrchestrator,
+          timeout: _cleanupTimeout,
         );
       }
     } else {
@@ -2462,9 +2499,11 @@ final class _NativeActivityGameSurfaceState
           '$error\n$stackTrace',
         );
       }
-      unawaited(
-        _disposeAfterVisibility(hide, subscription, port, orchestrator),
-      );
+      cleanup = _disposeAfterVisibility(hide, subscription, port, orchestrator);
+    }
+    if (cleanup != null) {
+      widget.onProfileSurfaceRetired?.call(cleanup);
+      unawaited(cleanup);
     }
     super.dispose();
   }
@@ -2480,7 +2519,10 @@ final class _NativeActivityGameSurfaceState
       'final visibility',
       timeout: _cleanupTimeout,
     );
-    if (_visibilityFatalCleanupStarted) return;
+    if (_visibilityFatalCleanupStarted) {
+      await _retiringResources;
+      return;
+    }
     _port = null;
     await _disposeNativeResources(
       subscription,

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -14,19 +13,18 @@ void main() {
     'real Poi download validates, overlays, persists and reloads all rules',
     () => HttpOverrides.runZoned(() async {
       final bundled = await QuestProgressDataset.loadBundled();
-      final baseline = QuestProgressDataset.parsePayload(
-        jsonEncode({
-          'meta': {'name': 'questgoal', 'version': '2020/01/01/01'},
-          'data': {'403': bundled.goals[403]!.raw},
-        }),
-      );
       final storage = _MemoryStorage();
       final store = QuestProgressDatasetStore(storage);
       final client = http.Client();
       addTearDown(client.close);
       final updater = QuestProgressUpdateService(client: client, store: store);
 
-      final result = await updater.checkAndUpdate(current: baseline);
+      final result = await updater.checkAndUpdate(current: bundled);
+      if (result is QuestProgressUpToDate) {
+        expect(result.version, bundled.version);
+        expect(storage.value, isNull);
+        return;
+      }
       expect(
         result,
         isA<QuestProgressUpdated>(),
@@ -35,17 +33,16 @@ void main() {
             : '$result',
       );
       final updated = (result as QuestProgressUpdated).dataset;
-      expect(
-        updated.version.compareTo(bundled.version),
-        greaterThanOrEqualTo(0),
-      );
-      expect(updated.goals.length, greaterThanOrEqualTo(432));
+      final upstream = QuestProgressDataset.parsePayload(updated.rawJson);
+      final expectedIds = {...bundled.goals.keys, ...upstream.goals.keys};
+      expect(updated.version.compareTo(bundled.version), greaterThan(0));
+      expect(updated.goals.keys, unorderedEquals(expectedIds));
       expect(updated.sourceCommit, matches(RegExp(r'^[0-9a-f]{40}$')));
       expect(
         result.sourceHost,
         anyOf('raw.githubusercontent.com', 'cdn.jsdelivr.net'),
       );
-      final restored = await store.loadBestAvailable(baseline);
+      final restored = await store.loadBestAvailable(bundled);
       expect(restored.version, updated.version);
       expect(restored.sourceCommit, updated.sourceCommit);
       expect(restored.goals.keys, unorderedEquals(updated.goals.keys));

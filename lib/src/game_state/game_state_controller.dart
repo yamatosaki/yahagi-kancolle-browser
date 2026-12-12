@@ -5,6 +5,7 @@ import '../account/account_session.dart';
 import '../account/shared_game_data.dart';
 
 import '../bridge/captured_api_event.dart';
+import '../capture/game_capture_path_catalog.dart';
 import '../quest/quest_store.dart';
 import '../quest/quest_progress_engine.dart';
 import '../quest/quest_progress_rules.dart';
@@ -66,6 +67,7 @@ final class GameStateController extends ChangeNotifier
   bool _captureContinuityInterrupted = false;
   String? _sortieCaptureDocumentId;
   AccountScope? _accountScope;
+  AccountScope? _fleetPresetCacheScope;
   Timer? _expirationTimer;
   late final Future<void> _initialization;
 
@@ -351,8 +353,13 @@ final class GameStateController extends ChangeNotifier
   void interruptCaptureContinuity() {
     _captureContinuityGeneration++;
     _captureContinuityInterrupted = true;
+    questProgress?.interruptCaptureContinuity();
+    final hadLiveFleetPresets = _state.hasLiveFleetPresets;
+    if (hadLiveFleetPresets) {
+      _state = _state.copyWith(hasLiveFleetPresets: false);
+    }
     // After a capture gap there may be no matching settlement to release it.
-    if (_fleetBattleDisplayHold != null) {
+    if (_fleetBattleDisplayHold != null || hadLiveFleetPresets) {
       _fleetBattleDisplayHold = null;
       _captureNotifications.schedule(_notifyUiListeners);
     }
@@ -476,8 +483,12 @@ final class GameStateController extends ChangeNotifier
     if (_disposed) {
       return;
     }
-    _hasAcceptedLiveEvent = true;
     final scope = accountSession?.current;
+    final fleetPresetEvent = GameCapturePathCatalog.fleetPresets.contains(
+      event.path,
+    );
+    if (fleetPresetEvent && scope != null && !scope.isKnown) return;
+    _hasAcceptedLiveEvent = true;
     final continuityGeneration = _captureContinuityGeneration;
     final questBattle = questBattleSnapshot?.call();
     final questBattleIsTrusted = questBattleTrusted?.call() ?? false;
@@ -493,6 +504,11 @@ final class GameStateController extends ChangeNotifier
           return;
         }
         final previous = _state;
+        if (fleetPresetEvent &&
+            scope != null &&
+            previous.memberId != scope.memberId) {
+          return;
+        }
         if (_logbookRecorder.supports(event.path)) {
           _logbookQueue = _logbookQueue.then((_) async {
             try {
@@ -520,19 +536,39 @@ final class GameStateController extends ChangeNotifier
             event.capturedAt,
           );
         }
-        var hasAccountScopedQuests = false;
-        if (accountSession != null &&
+        final restoreQuests =
+            accountSession != null &&
             next.memberId > 0 &&
-            previous.memberId != next.memberId) {
-          // Restore only this verified account's task state. Inventory and
-          // safety flags come from live responses, never from a cached login.
+            previous.memberId != next.memberId;
+        final restoreFleetPresets =
+            scope != null &&
+            scope.isKnown &&
+            scope.memberId == next.memberId &&
+            !identical(_fleetPresetCacheScope, scope);
+        if (restoreQuests || restoreFleetPresets) {
+          // Inventory and safety flags still come from live responses.
           final cached = await gameStateStore?.loadForAccount(next.memberId);
-          final quests = await _questsFor(next.memberId)?.loadQuests();
-          if (!_isCurrent(scope)) return;
+          final quests = restoreQuests
+              ? await _questsFor(next.memberId)?.loadQuests()
+              : null;
+          if (!_isCurrent(scope) ||
+              continuityGeneration != _captureContinuityGeneration) {
+            return;
+          }
           next = next.copyWith(
-            quests: quests?.isNotEmpty == true ? quests : cached?.quests,
+            quests: restoreQuests
+                ? quests?.isNotEmpty == true
+                      ? quests
+                      : cached?.quests
+                : null,
+            fleetPresets: restoreFleetPresets && next.fleetPresets == null
+                ? cached?.fleetPresets
+                : null,
+            fleetPresetCapacity:
+                restoreFleetPresets && next.fleetPresets == null
+                ? cached?.fleetPresetCapacity
+                : null,
           );
-          hasAccountScopedQuests = true;
         }
         if (questProgress != null) {
           next = await questProgress!.process(
@@ -541,13 +577,14 @@ final class GameStateController extends ChangeNotifier
             event,
             battle: questBattle,
             battleTrusted: questBattleIsTrusted,
-            hasAccountScopedQuests: hasAccountScopedQuests,
+            hasAccountScopedQuests: restoreQuests,
           );
         }
         if (!_isCurrent(scope) ||
             continuityGeneration != _captureContinuityGeneration) {
           return;
         }
+        if (restoreFleetPresets) _fleetPresetCacheScope = scope;
         if (resetsConsumptions) {
           _sortieConsumptions.clear();
           _captureContinuityInterrupted = false;
@@ -587,7 +624,14 @@ final class GameStateController extends ChangeNotifier
             await _questsFor(next.memberId)!.saveQuests(next.quests);
           }
           if (gameStateStore != null) {
-            gameStateStore!.save(next);
+            // An identity hint in require_info may arrive before a response
+            // verifies the account. Leave its persisted personal data intact.
+            gameStateStore!.save(
+              scope == null ||
+                      (scope.isKnown && scope.memberId == next.memberId)
+                  ? next
+                  : sharedGameData(next),
+            );
           }
 
           if (next.memberId > 0 && event.path.endsWith('/api_port/port')) {

@@ -61,6 +61,7 @@ class ActivityWebViewHost internal constructor(
         )
     },
     private val webViewCleanup: NativeGameWebViewCleanup = AndroidNativeGameWebViewCleanup,
+    private val onWebViewRetiring: (WebView) -> Unit = {},
     private val startupChecksEnabled: () -> Boolean = { true },
 ) {
     constructor(
@@ -68,6 +69,7 @@ class ActivityWebViewHost internal constructor(
         contentRoot: FrameLayout,
         eventSink: NativeGameWebViewEventSink,
         onPresentationStateChanged: (Boolean) -> Unit = {},
+        onWebViewRetiring: (WebView) -> Unit = {},
         startupChecksEnabled: () -> Boolean = { true },
     ) : this(
         context = context,
@@ -84,6 +86,7 @@ class ActivityWebViewHost internal constructor(
             )
         },
         webViewCleanup = AndroidNativeGameWebViewCleanup,
+        onWebViewRetiring = onWebViewRetiring,
         startupChecksEnabled = startupChecksEnabled,
     )
 
@@ -98,20 +101,26 @@ class ActivityWebViewHost internal constructor(
             return ownedResources?.takeIf { state.phase == NativeGameWebViewHostPhase.READY }?.webView
         }
 
+    internal val currentProfileName: String?
+        get() {
+            requireMainThread()
+            return ownedResources?.takeIf { state.phase == NativeGameWebViewHostPhase.READY }?.profileName
+        }
+
     val currentGeneration: Long?
         get() {
             requireMainThread()
             return state.generationId?.takeIf { state.phase == NativeGameWebViewHostPhase.READY }
         }
 
-    fun create(): Long? {
+    fun create(profileName: String? = null): Long? {
         requireMainThread()
         if (state.phase != NativeGameWebViewHostPhase.ABSENT) {
             return null
         }
 
         val generation = state.beginCreate()
-        val resources = OwnedWebViewResources(generation)
+        val resources = OwnedWebViewResources(generation, profileName)
         // Publish a token before any allocation or hierarchy operation can throw.
         ownedResources = resources
         var createStage = NativeGameWebViewCreateStage.CREATE_OVERLAY
@@ -140,6 +149,10 @@ class ActivityWebViewHost internal constructor(
                 return null
             }
             resources.webView = createdWebView
+            if (profileName != null) {
+                createStage = NativeGameWebViewCreateStage.CONFIGURE_WEB_VIEW
+                AndroidNativeGameWebViewProfiles.select(createdWebView, profileName)
+            }
             val horizontalScrollbar = createdWebView.isHorizontalScrollBarEnabled
             val verticalScrollbar = createdWebView.isVerticalScrollBarEnabled
             fun updateScrollbars(isGame: Boolean) {
@@ -385,6 +398,7 @@ class ActivityWebViewHost internal constructor(
         resources.cleaned = true
         val activeOverlay = resources.overlay
         val activeWebView = resources.webView
+        bestEffort { activeWebView?.let(onWebViewRetiring) }
         bestEffort { resources.startupCard?.let { activeOverlay?.removeView(it) } }
         resources.startupCard = null
         if (!rendererGone) {
@@ -421,6 +435,7 @@ class ActivityWebViewHost internal constructor(
 
     private class OwnedWebViewResources(
         val generation: Long,
+        val profileName: String?,
         var overlay: FrameLayout? = null,
         var webView: WebView? = null,
         var startupCard: NativeGameStartupCard? = null,

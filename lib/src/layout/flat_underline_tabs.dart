@@ -23,36 +23,43 @@ class FlatUnderlineTabs extends StatelessWidget {
         children: [
           for (final option in options)
             Expanded(
-              child: InkWell(
-                key: option.key,
+              child: Semantics(
+                button: true,
+                selected: option.selected,
+                label: option.label,
                 onTap: option.onTap,
-                child: Ink(
-                  color: option.backgroundColor,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          width: 2,
-                          color: option.selected
-                              ? appColor(context, flatAccentColor)
-                              : Colors.transparent,
+                excludeSemantics: true,
+                child: InkWell(
+                  key: option.key,
+                  onTap: option.onTap,
+                  child: Ink(
+                    color: option.backgroundColor,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            width: 2,
+                            color: option.selected
+                                ? appColor(context, flatAccentColor)
+                                : Colors.transparent,
+                          ),
                         ),
                       ),
-                    ),
-                    child: Center(
-                      child: Text(
-                        option.label,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: option.selected
-                              ? appColor(context, flatAccentColor)
-                              : option.backgroundColor != null
-                              ? AppPalette.of(context).foreground
-                              : appColor(context, flatMutedColor),
-                          fontSize: flatRowFontSize,
-                          fontWeight: FontWeight.w700,
+                      child: Center(
+                        child: Text(
+                          option.label,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: option.selected
+                                ? appColor(context, flatAccentColor)
+                                : option.backgroundColor != null
+                                ? AppPalette.of(context).foreground
+                                : appColor(context, flatMutedColor),
+                            fontSize: flatRowFontSize,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),

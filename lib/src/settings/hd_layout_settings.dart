@@ -35,6 +35,7 @@ class HdLayoutSettings {
     'repair',
     'construction',
     'fleet',
+    'morale_brief',
     'quests',
     'battle',
     'land_base',
@@ -51,6 +52,7 @@ class HdLayoutSettings {
     'quests',
     'pre_sortie',
     'sortie_experience',
+    'morale_brief',
   ];
   final List<HdBottomModule>? portraitModules;
   final List<String>? portraitHiddenModules;
@@ -64,7 +66,12 @@ class HdLayoutSettings {
     for (final id in defaultSidebarOrder) {
       if (result.any((e) => e.id == id)) continue;
       final module = HdBottomModule(id, 1);
-      if (id == 'sortie_experience') {
+      if (id == 'morale_brief') {
+        final experience = result.indexWhere(
+          (entry) => entry.id == 'sortie_experience',
+        );
+        result.insert(experience + 1, module);
+      } else if (id == 'sortie_experience') {
         final checks = result.indexWhere((entry) => entry.id == 'pre_sortie');
         result.insert(checks + 1, module);
       } else {
@@ -109,6 +116,10 @@ class HdLayoutSettings {
     if (sidebarOrder?.contains('sortie_experience') != true) {
       order.remove('sortie_experience');
       order.insert(order.indexOf('pre_sortie') + 1, 'sortie_experience');
+    }
+    if (sidebarOrder?.contains('morale_brief') != true) {
+      order.remove('morale_brief');
+      order.insert(order.indexOf('sortie_experience') + 1, 'morale_brief');
     }
     return List.unmodifiable(order);
   }

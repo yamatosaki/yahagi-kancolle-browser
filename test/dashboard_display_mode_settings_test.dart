@@ -47,6 +47,7 @@ void main() {
       'layout_dashboard_card_order': order,
       'layout_dashboard_card_hidden': hidden,
       'layout_dashboard_card_collapsed': collapsed,
+      'layout_morale_brief_collapsed': false,
     });
     final controller = await LayoutSettingsController.load(
       SharedPreferencesLayoutSettingsStore(),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 
 import '../account/account_session.dart';
+import '../account/account_profiles.dart';
 import '../game_state/game_state_controller.dart';
 import '../logbook/logbook_database.dart';
 import '../widgets/top_notice.dart';
@@ -14,6 +15,7 @@ import 'network_settings_controller.dart';
 import 'game_connector_controller.dart';
 import 'game_connector_section.dart';
 import 'network_settings_section.dart';
+import 'account_management_page.dart';
 import 'settings_ui_helpers.dart';
 
 class NetworkSettingsPageNew extends StatelessWidget with SettingsUIHelpers {
@@ -25,6 +27,10 @@ class NetworkSettingsPageNew extends StatelessWidget with SettingsUIHelpers {
     this.gameConnectorController,
     this.gameStateController,
     this.accountSession,
+    this.accountProfilesController,
+    this.onOpenAccountGame,
+    this.isAccountBattleActive,
+    this.isAccountProfileBound,
   });
 
   final NetworkSettingsController networkSettingsController;
@@ -33,6 +39,10 @@ class NetworkSettingsPageNew extends StatelessWidget with SettingsUIHelpers {
   final GameConnectorController? gameConnectorController;
   final GameStateController? gameStateController;
   final AccountSession? accountSession;
+  final AccountProfilesController? accountProfilesController;
+  final VoidCallback? onOpenAccountGame;
+  final bool Function()? isAccountBattleActive;
+  final bool Function()? isAccountProfileBound;
 
   AccountSession get _accountSession =>
       accountSession ??
@@ -58,6 +68,7 @@ class NetworkSettingsPageNew extends StatelessWidget with SettingsUIHelpers {
                 child: GameConnectorSection(
                   controller: connector,
                   browserController: browserController,
+                  accountProfilesController: accountProfilesController,
                 ),
               ),
               const SizedBox(height: 24),
@@ -84,24 +95,81 @@ class NetworkSettingsPageNew extends StatelessWidget with SettingsUIHelpers {
             buildSectionTitle(
               settingsOrganizationText(context, 'settingsGroupAccount'),
             ),
-            buildCard(
-              child: buildActionTile(
-                title: l10n.logoutAndClear,
-                titleKey: const Key('settings-logout-label'),
-                subtitle: l10n.logoutAndClearDesc,
-                trailing: Icon(
-                  Icons.logout,
-                  color: appColor(context, const Color(0xffd4a85f)),
-                ),
-                onTap: () => _logoutAndClear(context, l10n),
-              ),
-            ),
+            _buildAccountOperations(context, l10n),
             const SizedBox(height: 40),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildAccountOperations(BuildContext context, AppLocalizations l10n) {
+    final profiles = accountProfilesController;
+    if (profiles == null) return _buildLegacyLogout(context, l10n);
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        profiles,
+        gameConnectorController,
+        browserController,
+      ]),
+      builder: (context, _) {
+        if (!profiles.available && !profiles.adding) {
+          if (isAccountProfileBound?.call() != true) {
+            return _buildLegacyLogout(context, l10n);
+          }
+          return buildCard(
+            child: buildActionTile(
+              title: l10n.accountManagement,
+              subtitle: l10n.accountManagementUnavailable,
+            ),
+          );
+        }
+
+        final current = profiles.current;
+        final selected = current == null
+            ? l10n.accountNoCurrent
+            : l10n.accountSelected(savedAccountLabel(l10n, current));
+        final summary =
+            '$selected'
+            ' · ${l10n.accountSavedCount(profiles.accounts.length)}';
+        return buildCard(
+          child: buildActionTile(
+            key: const Key('settings-account-management'),
+            title: l10n.accountManagement,
+            subtitle: summary,
+            trailing: Icon(
+              Icons.chevron_right,
+              color: appColor(context, const Color(0xffd4a85f)),
+            ),
+            enabled: gameConnectorController?.isBusy != true,
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => AccountManagementPage(
+                  controller: profiles,
+                  onOpenGame: onOpenAccountGame,
+                  isBattleActive: isAccountBattleActive,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLegacyLogout(BuildContext context, AppLocalizations l10n) =>
+      buildCard(
+        child: buildActionTile(
+          title: l10n.logoutAndClear,
+          titleKey: const Key('settings-logout-label'),
+          subtitle: l10n.logoutAndClearDesc,
+          trailing: Icon(
+            Icons.logout,
+            color: appColor(context, const Color(0xffd4a85f)),
+          ),
+          onTap: () => _logoutAndClear(context, l10n),
+        ),
+      );
 
   Future<void> _logoutAndClear(
     BuildContext context,

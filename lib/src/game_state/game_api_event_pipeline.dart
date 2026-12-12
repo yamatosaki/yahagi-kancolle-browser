@@ -61,6 +61,7 @@ final class GameApiEventPipeline {
     this.backgroundDecodeTimeout = const Duration(seconds: 5),
     this.onBackgroundDecodeFallback,
     this.settleGameState,
+    this.acceptForAccount,
   }) : assert(backgroundThresholdBytes > 0),
        assert(backgroundDecodeTimeout > Duration.zero),
        _consumers = List<GameApiEventConsumer>.unmodifiable(consumers),
@@ -74,6 +75,7 @@ final class GameApiEventPipeline {
   final int backgroundThresholdBytes;
   final Duration backgroundDecodeTimeout;
   final void Function(String path)? onBackgroundDecodeFallback;
+  final FutureOr<bool> Function(CapturedApiEvent event)? acceptForAccount;
 
   /// Completes the core reducer -> prediction -> HP writeback transaction.
   /// Deliberately excludes independent database/download/report queues.
@@ -338,10 +340,18 @@ final class GameApiEventPipeline {
         success = false;
       } else {
         _awaitingLoginStart = false;
-        for (final consumer in consumers) {
-          consumer.accept(prepared);
+        final gateResult = acceptForAccount?.call(prepared);
+        final accountAccepted = gateResult is Future<bool>
+            ? await gateResult
+            : gateResult != false;
+        if (!accountAccepted || generation != _sessionGeneration) {
+          success = false;
+        } else {
+          for (final consumer in consumers) {
+            consumer.accept(prepared);
+          }
+          await settleGameState?.call();
         }
-        await settleGameState?.call();
       }
       dispatchWatch.stop();
       return (

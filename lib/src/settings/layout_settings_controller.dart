@@ -107,6 +107,11 @@ class LayoutSettingsController extends ChangeNotifier {
     }
     controller._persistedDashboardDisplayMode =
         controller._dashboardDisplayMode;
+    if (store is MoraleBriefCollapseSettingsStore) {
+      controller._moraleBriefCollapsed =
+          await (store as MoraleBriefCollapseSettingsStore)
+              .loadMoraleBriefCollapsed();
+    }
     if (store is WorkspaceMenuPositionStore) {
       final position = await (store as WorkspaceMenuPositionStore)
           .loadWorkspaceMenuPosition();
@@ -1061,6 +1066,7 @@ class LayoutSettingsController extends ChangeNotifier {
   List<String> _workspaceMenuOrder;
   List<String> _dashboardCardOrder;
   List<String> _dashboardCardCollapsed;
+  bool? _moraleBriefCollapsed;
   List<String> _dashboardCardHidden;
   String _fontFamily;
   CustomFontController? _customFontController;
@@ -1115,8 +1121,11 @@ class LayoutSettingsController extends ChangeNotifier {
 
   List<String> get workspaceMenuOrder =>
       List<String>.unmodifiable(_workspaceMenuOrder);
-  List<String> get dashboardCardOrder => _dashboardCardOrder;
-  List<String> get dashboardCardCollapsed => _dashboardCardCollapsed;
+  List<String> get dashboardCardOrder =>
+      LayoutSettingsStore.includeMoraleBrief(_dashboardCardOrder);
+  List<String> get dashboardCardCollapsed => _moraleBriefCollapsed == false
+      ? _dashboardCardCollapsed
+      : [..._dashboardCardCollapsed, LayoutSettingsStore.moraleBriefCardId];
   List<String> get dashboardCardHidden => _dashboardCardHidden;
   CustomFontController? get customFontController => _customFontController;
   String get defaultFontFamily => _fontFamily;
@@ -1280,12 +1289,24 @@ class LayoutSettingsController extends ChangeNotifier {
       : null;
 
   Future<void> setDashboardCardOrder(List<String> order) async {
-    _dashboardCardOrder = List<String>.from(order);
+    _dashboardCardOrder = LayoutSettingsStore.includeMoraleBrief(
+      List<String>.of(order),
+    );
     notifyListeners();
     await _store.saveDashboardCardOrder(_dashboardCardOrder);
   }
 
   Future<void> toggleDashboardCardCollapsed(String id) async {
+    if (id == LayoutSettingsStore.moraleBriefCardId) {
+      final collapsed = _moraleBriefCollapsed == false;
+      _moraleBriefCollapsed = collapsed;
+      notifyListeners();
+      if (_store is MoraleBriefCollapseSettingsStore) {
+        await (_store as MoraleBriefCollapseSettingsStore)
+            .saveMoraleBriefCollapsed(collapsed);
+      }
+      return;
+    }
     final collapsed = List<String>.from(_dashboardCardCollapsed);
     if (collapsed.contains(id)) {
       collapsed.remove(id);

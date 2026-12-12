@@ -1,3 +1,4 @@
+import '../battle/battle_models.dart';
 import '../game_state/game_state.dart';
 
 const _questFleetIdFields = {
@@ -5,16 +6,21 @@ const _questFleetIdFields = {
   'secondshipId',
   'escortshipId',
   'escortshipIdAll',
+  'distinctShipId',
 };
 
 const _questFleetFields = {
   ..._questFleetIdFields,
+  'fleetId',
+  'flagshipExactId',
+  'leadingShipIds',
   'flagship',
   'secondship',
   'escortship',
   'shipNamesAll',
   'flagshiptype',
   'escortshiptype',
+  'escortshiptypeAny',
   'flagshipclass',
   'secondshipclass',
   'escortshipclass',
@@ -37,6 +43,7 @@ const _knownQuestStepFields = {
   'slotitemType2',
   'slotitemId',
   'mapcell',
+  'minRank',
   'materialShipType',
   'materialShipMinCount',
 };
@@ -118,6 +125,15 @@ class QuestProgressEvent {
 
 bool matchesQuestStep(Map<String, dynamic> goal, QuestProgressEvent event) {
   if (goal.keys.any((k) => !_knownQuestStepFields.contains(k))) return false;
+  if (goal['minRank'] case final String minimum) {
+    final rank = event.options['battleRank'];
+    final required = BattleRank.parse(minimum);
+    if (rank is! BattleRank ||
+        required == BattleRank.unknown ||
+        rank.index > required.index) {
+      return false;
+    }
+  }
   for (final key in [
     'shipType',
     'maparea',
@@ -141,7 +157,14 @@ bool matchesQuestStep(Map<String, dynamic> goal, QuestProgressEvent event) {
   final shipIds = event.options['shipIds'] is List
       ? event.options['shipIds'] as List
       : const [];
-  return matchesQuestFleet(goal, event.ships, shipIds: shipIds) == true;
+  final fleetId = event.options['fleetId'];
+  return matchesQuestFleet(
+        goal,
+        event.ships,
+        shipIds: shipIds,
+        fleetId: fleetId is int ? fleetId : null,
+      ) ==
+      true;
 }
 
 /// Null means the fleet data is insufficient to check this composition.
@@ -149,11 +172,29 @@ bool? matchesQuestFleet(
   Map<String, dynamic> goal,
   List<MasterShip> ships, {
   List shipIds = const [],
+  int? fleetId,
 }) {
   var incomplete = false;
   bool canMatch(bool? match) {
     incomplete |= match == null;
     return match != false;
+  }
+
+  if (goal['fleetId'] case final List allowed) {
+    if (fleetId == null || fleetId <= 0) {
+      incomplete = true;
+    } else if (!allowed.contains(fleetId)) {
+      return false;
+    }
+  }
+  if (goal['flagshipExactId'] case final List allowed) {
+    if (ships.isEmpty || !allowed.contains(ships.first.id)) return false;
+  }
+  if (goal['leadingShipIds'] case final List required) {
+    if (ships.length < 2 ||
+        !ships.take(2).map((ship) => ship.id).toSet().containsAll(required)) {
+      return false;
+    }
   }
 
   bool idMatches(int index, List allowed) {
@@ -186,6 +227,11 @@ bool? matchesQuestFleet(
   if (goal['escortshipIdAll'] case final List groups) {
     if (!groups.every(idGroupMatches)) return false;
   }
+  if (goal['distinctShipId'] case final List group) {
+    if (!_matchesDistinctShips(shipIds, group[0] as List, group[1] as int)) {
+      return false;
+    }
+  }
   if (ships.isEmpty &&
       goal.keys.any(
         (k) => {
@@ -198,6 +244,7 @@ bool? matchesQuestFleet(
           'secondshipclass',
           'escortshipclass',
           'escortshiptype',
+          'escortshiptypeAny',
           'banshiptype',
           'fleetlimit',
         }.contains(k),
@@ -259,14 +306,18 @@ bool? matchesQuestFleet(
     return matches + unknown < required ? false : null;
   }
 
-  if (goal['escortship'] case final List alternatives
-      when alternatives.isNotEmpty) {
-    final matches = alternatives
-        .map((group) => groupMatches(group, 'name'))
-        .toSet();
-    if (!matches.contains(true)) {
-      if (!matches.contains(null)) return false;
-      incomplete = true;
+  for (final (field, kind) in [
+    ('escortship', 'name'),
+    ('escortshiptypeAny', 'type'),
+  ]) {
+    if (goal[field] case final List alternatives when alternatives.isNotEmpty) {
+      final matches = alternatives
+          .map((group) => groupMatches(group, kind))
+          .toSet();
+      if (!matches.contains(true)) {
+        if (!matches.contains(null)) return false;
+        incomplete = true;
+      }
     }
   }
   for (final pair in [
@@ -291,4 +342,27 @@ bool? matchesQuestFleet(
     }
   }
   return incomplete ? null : true;
+}
+
+bool _matchesDistinctShips(List shipIds, List allowed, int required) {
+  // Each owned ship can occupy one required identity, even if its ancestry
+  // matches more than one of the listed master IDs.
+  final shipByIdentity = <int, List>{};
+  bool assign(List lineage, Set<int> visited) {
+    for (final id in allowed.whereType<int>()) {
+      if (!lineage.contains(id) || !visited.add(id)) continue;
+      final previous = shipByIdentity[id];
+      if (previous == null || assign(previous, visited)) {
+        shipByIdentity[id] = lineage;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  for (final lineage in shipIds.whereType<List>()) {
+    assign(lineage, <int>{});
+    if (shipByIdentity.length >= required) return true;
+  }
+  return false;
 }

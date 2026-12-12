@@ -136,8 +136,9 @@ class GameCaptureBridge(
         eventDispatcher.close()
     }
 
-    /** The host destroys the dead WebView; only retire its capture state here. */
-    fun onRenderProcessGone() {
+    /** The native host owns destruction. Its replacement must not remove a script from this retired view. */
+    fun onWebViewRetiring(webView: WebView) {
+        if (attachedWebView !== webView) return
         eventDispatcher.invalidatePending()
         attachedWebView = null
         scriptHandler = null

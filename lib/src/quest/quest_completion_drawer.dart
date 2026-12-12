@@ -1,9 +1,12 @@
 import '../theme/app_palette.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import '../notice/morale_recovery_notice_strings.dart';
 import '../widgets/top_notice.dart';
 
 /// Shares completion notices between the workspace and its header slot.
@@ -28,6 +31,7 @@ class QuestCompletionDrawerHost extends StatefulWidget {
     Color? color,
     Duration? duration,
     Duration appendWithin = Duration.zero,
+    bool appendToCurrentBatch = false,
   }) {
     context.getInheritedWidgetOfExactType<_DrawerScope>()?.controller.show(
       message: message,
@@ -36,6 +40,7 @@ class QuestCompletionDrawerHost extends StatefulWidget {
       customColor: color,
       duration: duration ?? const Duration(seconds: 5),
       appendWithin: appendWithin,
+      appendToCurrentBatch: appendToCurrentBatch,
     );
   }
 
@@ -111,6 +116,7 @@ class _QuestCompletionDrawerHostState extends State<QuestCompletionDrawerHost> {
   bool _ownsController = false;
   Future<void> _nativeNoticeQueue = Future<void>.value();
   String? _lastNativeMessage;
+  List<String>? _lastNativeRows;
 
   @override
   void initState() {
@@ -415,24 +421,49 @@ class _QuestCompletionDrawerHostState extends State<QuestCompletionDrawerHost> {
   void _syncNativeNotice() {
     if (!widget.nativeQuestOverlay) return;
     final notices = _controller.notices;
+    final debuffs = notices.reversed
+        .where((notice) => notice.tone == TopNoticeTone.debuff)
+        .map((notice) => notice.message);
+    final quests = notices
+        .where((notice) => notice.tone == TopNoticeTone.quest)
+        .map((notice) => notice.message);
+    final morale = notices.reversed
+        .where((notice) => notice.tone == TopNoticeTone.moraleRecovery)
+        .map((notice) => notice.message)
+        .toList();
+    final moraleRow = switch (morale) {
+      [] => null,
+      [final only] => only,
+      [final latest, ...] =>
+        '${moraleRecoveryNoticeCount(Localizations.maybeLocaleOf(context)?.toString() ?? 'zh', morale.length)} · $latest',
+    };
+    // A task batch can contain both a completion and a verification reminder.
+    final rows = widget.fullscreen && (moraleRow != null || quests.length > 1)
+        ? [?debuffs.firstOrNull, ...quests.take(2), ?moraleRow]
+        : null;
+    // The string payload is the fallback for clients without structured rows.
     final message = widget.fullscreen
-        ? [
-            // The native bubble has two lines: put the latest debuff first so
-            // queued task messages cannot hide a newly detected game cue.
-            ...notices.reversed
-                .where((notice) => notice.tone == TopNoticeTone.debuff)
-                .map((notice) => notice.message),
-            ...notices
-                .where((notice) => notice.tone == TopNoticeTone.quest)
-                .map((notice) => notice.message),
-          ].join('\n')
+        ? [...debuffs, ...quests, ?moraleRow].join('\n')
         : '';
-    if (message == _lastNativeMessage) return;
+    if (message == _lastNativeMessage && listEquals(rows, _lastNativeRows)) {
+      return;
+    }
     _lastNativeMessage = message;
+    _lastNativeRows = rows;
     _nativeNoticeQueue = _nativeNoticeQueue.then((_) async {
+      // Grouped rows can be cleared by settings, expiry or a fresh
+      // game response while the preceding native update is still in flight.
+      if (rows != null &&
+          (!mounted ||
+              !widget.fullscreen ||
+              !widget.nativeQuestOverlay ||
+              !identical(rows, _lastNativeRows))) {
+        return;
+      }
       try {
         await _nativeChannel.invokeMethod<void>('questNotice', {
           'message': message,
+          'rows': ?rows,
         });
       } catch (_) {
         // Flutter's notice remains available outside the native game overlay.
@@ -503,7 +534,8 @@ class QuestCompletionHeaderSlot extends StatefulWidget {
     if (notice.customIcon != null) return notice.customIcon!;
     return switch (notice.tone) {
       TopNoticeTone.neutral => Icons.info_outline_rounded,
-      TopNoticeTone.success => Icons.check_circle_outline_rounded,
+      TopNoticeTone.success ||
+      TopNoticeTone.moraleRecovery => Icons.check_circle_outline_rounded,
       TopNoticeTone.error => Icons.error_outline_rounded,
       TopNoticeTone.warning => Icons.warning_amber_rounded,
       TopNoticeTone.info => Icons.insights_rounded,
@@ -518,7 +550,8 @@ class QuestCompletionHeaderSlot extends StatefulWidget {
     if (notice.customColor != null) return notice.customColor!;
     return switch (notice.tone) {
       TopNoticeTone.neutral => const Color(0xff8da4b5),
-      TopNoticeTone.success => const Color(0xff34d399),
+      TopNoticeTone.success ||
+      TopNoticeTone.moraleRecovery => const Color(0xff34d399),
       TopNoticeTone.error => const Color(0xfff87171),
       TopNoticeTone.warning => const Color(0xfffbbf24),
       TopNoticeTone.info => const Color(0xff38bdf8),
@@ -535,6 +568,17 @@ class QuestCompletionHeaderSlot extends StatefulWidget {
 }
 
 class _QuestCompletionHeaderSlotState extends State<QuestCompletionHeaderSlot> {
+  static const _noticeGap = 6.0;
+
+  static bool _visibleOverToolbar(TopNoticeData notice) =>
+      switch (notice.tone) {
+        TopNoticeTone.quest ||
+        TopNoticeTone.debuff ||
+        TopNoticeTone.moraleRecovery ||
+        TopNoticeTone.damageControl => true,
+        _ => false,
+      };
+
   _QuestCompletionDrawerHostState? _host;
 
   @override
@@ -610,20 +654,39 @@ class _QuestCompletionHeaderSlotState extends State<QuestCompletionHeaderSlot> {
   @override
   Widget build(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_DrawerScope>();
-    final controller = scope?.controller;
+    final sharedNotices = scope?.controller.notices ?? const <TopNoticeData>[];
+    final damageControl =
+        scope?.damageControlController.notices ?? const <TopNoticeData>[];
+    final toolbarNotices = sharedNotices.where(_visibleOverToolbar);
+    final morale = toolbarNotices
+        .where((notice) => notice.tone == TopNoticeTone.moraleRecovery)
+        .lastOrNull;
+    final peer = toolbarNotices
+        .where(
+          (notice) =>
+              notice.tone == TopNoticeTone.quest ||
+              notice.tone == TopNoticeTone.debuff,
+        )
+        .firstOrNull;
+    // Give morale and another live notice room in the first viewport. A
+    // damage-control warning still uses its original untruncated space.
+    final paired = damageControl.isEmpty && morale != null && peer != null
+        ? toolbarNotices
+              .where((item) => item == morale || item == peer)
+              .toList()
+        : const <TopNoticeData>[];
     final notices = [
-      ...?scope?.damageControlController.notices,
-      ...?controller?.notices,
+      ...damageControl,
+      if (morale != null) ...[
+        ...paired,
+        ...toolbarNotices.where((notice) => !paired.contains(notice)),
+        ...sharedNotices.where((notice) => !_visibleOverToolbar(notice)),
+      ] else
+        ...sharedNotices,
     ];
     final visible =
         notices.isNotEmpty &&
-        (!widget.toolbarVisible ||
-            notices.any(
-              (notice) =>
-                  notice.tone == TopNoticeTone.quest ||
-                  notice.tone == TopNoticeTone.debuff ||
-                  notice.tone == TopNoticeTone.damageControl,
-            ));
+        (!widget.toolbarVisible || notices.any(_visibleOverToolbar));
 
     return Stack(
       alignment: Alignment.centerLeft,
@@ -671,34 +734,15 @@ class _QuestCompletionHeaderSlotState extends State<QuestCompletionHeaderSlot> {
                       child: KeyedSubtree(
                         // Appending preserves position; a new batch starts at
                         // its first message instead of inheriting old offset.
-                        key: ValueKey((notices.first.tone, notices.first.id)),
-                        child: SingleChildScrollView(
-                          key: const Key('header-notice-scroll'),
-                          scrollDirection: Axis.horizontal,
-                          physics: const ClampingScrollPhysics(),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (
-                                var index = 0;
-                                index < notices.length;
-                                index++
-                              ) ...[
-                                if (index > 0) const SizedBox(width: 6),
-                                _HeaderNoticeCapsule(
-                                  notice: notices[index],
-                                  onTap:
-                                      notices[index].tone ==
-                                          TopNoticeTone.damageControl
-                                      ? () => scope?.host
-                                            ._dismissDamageControlNotice(
-                                              notices[index].id,
-                                            )
-                                      : controller?.hide,
-                                ),
-                              ],
-                            ],
-                          ),
+                        key: ValueKey((
+                          notices.first.tone,
+                          notices.first.id,
+                          paired.lastOrNull?.id,
+                        )),
+                        child: _noticeScroll(
+                          notices: notices,
+                          pairedCount: paired.length,
+                          scope: scope,
                         ),
                       ),
                     ),
@@ -708,17 +752,70 @@ class _QuestCompletionHeaderSlotState extends State<QuestCompletionHeaderSlot> {
       ],
     );
   }
+
+  Widget _noticeScroll({
+    required List<TopNoticeData> notices,
+    required int pairedCount,
+    required _DrawerScope? scope,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      List<double>? pairedWidths;
+      if (pairedCount == 2 && constraints.hasBoundedWidth) {
+        final half = math.max(0.0, constraints.maxWidth - _noticeGap) / 2;
+        final first = _HeaderNoticeCapsule.preferredWidth(context, notices[0]);
+        final second = _HeaderNoticeCapsule.preferredWidth(context, notices[1]);
+        pairedWidths = [
+          half + math.max(0, half - second),
+          half + math.max(0, half - first),
+        ];
+      }
+      return SingleChildScrollView(
+        key: const Key('header-notice-scroll'),
+        scrollDirection: Axis.horizontal,
+        physics: const ClampingScrollPhysics(),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, notice) in notices.indexed) ...[
+              if (index > 0) const SizedBox(width: _noticeGap),
+              _HeaderNoticeCapsule(
+                notice: notice,
+                maxWidth: pairedWidths != null && index < pairedCount
+                    ? pairedWidths[index]
+                    : null,
+                onTap: switch (notice.tone) {
+                  TopNoticeTone.damageControl =>
+                    () => scope?.host._dismissDamageControlNotice(notice.id),
+                  TopNoticeTone.quest ||
+                  TopNoticeTone.debuff ||
+                  TopNoticeTone.moraleRecovery =>
+                    () => scope?.controller.dismiss(notice.id),
+                  _ =>
+                    pairedCount == 0
+                        ? scope?.controller.hide
+                        : () => scope?.controller.dismiss(notice.id),
+                },
+              ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
 }
 
 class _HeaderNoticeCapsule extends StatelessWidget {
-  const _HeaderNoticeCapsule({required this.notice, this.onTap});
+  const _HeaderNoticeCapsule({required this.notice, this.onTap, this.maxWidth});
 
   static const height = 34.0;
   static const horizontalPadding = 10.0;
   static const borderWidth = 1.0;
+  static const iconSize = 16.0;
+  static const iconGap = 8.0;
 
   final TopNoticeData notice;
   final VoidCallback? onTap;
+  final double? maxWidth;
 
   static TextStyle textStyleFor(BuildContext context) => appTextStyle(
     context,
@@ -729,15 +826,43 @@ class _HeaderNoticeCapsule extends StatelessWidget {
     ),
   );
 
+  static double preferredWidth(BuildContext context, TopNoticeData notice) {
+    final painter = TextPainter(
+      text: TextSpan(text: notice.message, style: textStyleFor(context)),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: 1,
+    )..layout();
+    final width =
+        painter.width +
+        2 * (horizontalPadding + borderWidth) +
+        (notice.showIcon ? iconSize + iconGap : 0);
+    painter.dispose();
+    return width;
+  }
+
   @override
   Widget build(BuildContext context) {
     final color = QuestCompletionHeaderSlot.colorFor(notice);
-    return GestureDetector(
+    final width = maxWidth;
+    final padding = width == null
+        ? horizontalPadding
+        : math.min(horizontalPadding, width / 6);
+    final message = Text(
+      notice.message,
+      maxLines: 1,
+      softWrap: false,
+      overflow: width == null ? null : TextOverflow.ellipsis,
+      style: textStyleFor(context),
+    );
+    final capsule = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
         height: height,
-        padding: const EdgeInsets.symmetric(horizontal: horizontalPadding),
+        constraints: width == null ? null : BoxConstraints(maxWidth: width),
+        padding: EdgeInsets.symmetric(horizontal: padding),
         decoration: BoxDecoration(
           color: appColor(
             context,
@@ -752,24 +877,26 @@ class _HeaderNoticeCapsule extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (notice.showIcon) ...[
+            if (notice.showIcon && (width == null || width >= 56)) ...[
               Icon(
                 QuestCompletionHeaderSlot.iconFor(notice),
-                size: 16,
+                size: iconSize,
                 color: appColor(context, color),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: iconGap),
             ],
-            Text(
-              notice.message,
-              maxLines: 1,
-              softWrap: false,
-              style: textStyleFor(context),
-            ),
+            if (width == null) message else Flexible(child: message),
           ],
         ),
       ),
     );
+    return width == null
+        ? capsule
+        : Tooltip(
+            message: notice.message,
+            excludeFromSemantics: true,
+            child: capsule,
+          );
   }
 }
 

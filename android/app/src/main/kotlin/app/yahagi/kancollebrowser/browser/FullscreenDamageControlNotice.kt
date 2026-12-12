@@ -2,6 +2,7 @@ package app.yahagi.kancollebrowser.browser
 
 internal class FullscreenNoticeState {
     private var pendingQuestMessage = ""
+    private var pendingQuestRows = emptyList<String>()
     private var damageControlMessage = ""
     var damageControlId: Long? = null
         private set
@@ -15,9 +16,17 @@ internal class FullscreenNoticeState {
             pendingQuestMessage
         }
 
+    val displayQuestRows: List<String>
+        get() = if (damageControlId == null) pendingQuestRows else emptyList()
+
     /** Updating a queued quest must not trigger a new layout of an active damage notice. */
-    fun setQuestMessage(message: String): Boolean {
+    fun setQuestMessage(message: String, rows: List<String> = emptyList()): Boolean {
         pendingQuestMessage = message
+        pendingQuestRows = rows.asSequence()
+            .map { it.lineSequence().joinToString(" ").trim() }
+            .filter { it.isNotEmpty() }
+            .take(4)
+            .toList()
         return damageControlId == null
     }
 
@@ -41,6 +50,7 @@ internal class FullscreenNoticeState {
 
     fun clear() {
         pendingQuestMessage = ""
+        pendingQuestRows = emptyList()
         damageControlId = null
         damageControlMessage = ""
         canPresentDamageControl = false

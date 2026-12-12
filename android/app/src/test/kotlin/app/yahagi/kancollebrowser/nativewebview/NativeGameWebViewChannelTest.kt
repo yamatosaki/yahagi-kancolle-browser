@@ -12,6 +12,83 @@ import org.junit.Test
 
 class NativeGameWebViewChannelTest {
     @Test
+    fun accountProfileCapabilityDoesNotNeedAnActivityOrWebView() {
+        val profiles = FakeAccountProfiles()
+        val channel = NativeGameWebViewChannel(accountProfiles = profiles)
+        assertSuccess(channel, "accountProfilesSupported", null, true)
+        assertSuccess(channel, "accountProfilesSupported", emptyMap<String, Any?>(), true)
+        profiles.supported = false
+        assertSuccess(channel, "accountProfilesSupported", null, false)
+        assertError(channel, "accountProfilesSupported", mapOf("profileName" to null), "invalid_argument")
+    }
+
+    @Test
+    fun namedCreateReplacesTheOldGenerationWithTheSelectedProfile() {
+        val host = FakeHost()
+        val channel = activeChannel(host, accountProfiles = FakeAccountProfiles())
+        assertSuccess(channel, "create", mapOf("renderer" to "webgl"), 0L)
+        assertSuccess(channel, "create", mapOf("renderer" to "webgl", "profileName" to "account_B-1"), 1L)
+        assertEquals(listOf("create:0", "destroy:0", "create:1"), host.operations)
+        assertEquals("account_B-1", host.currentProfileName)
+        assertError(channel, "clearSession", generation(1), "native_webview_error")
+        assertEquals(0, host.clearSessionCalls)
+        assertSuccess(channel, "create", mapOf("renderer" to "webgl", "profileName" to null), 2L)
+        assertNull(host.currentProfileName)
+    }
+
+    @Test
+    fun unsupportedOrMalformedProfileRequestsLeaveTheCurrentBrowserAlone() {
+        val host = FakeHost()
+        val profiles = FakeAccountProfiles(supported = false)
+        val channel = activeChannel(host, accountProfiles = profiles)
+        assertSuccess(channel, "create", mapOf("renderer" to "webgl"), 0L)
+        assertError(channel, "create", mapOf("renderer" to "webgl", "profileName" to "side"), "native_webview_error")
+        assertError(channel, "clearAccountProfile", mapOf("profileName" to "side"), "native_webview_error")
+        profiles.supported = true
+        for (invalid in listOf("default", "Default", "../side", "", "x".repeat(101), 12)) {
+            assertError(channel, "create", mapOf("renderer" to "webgl", "profileName" to invalid), "invalid_argument")
+            assertError(channel, "clearAccountProfile", mapOf("profileName" to invalid), "invalid_argument")
+        }
+        assertEquals(emptyList<String?>(), profiles.clearCalls)
+        assertEquals(listOf("create:0"), host.operations)
+    }
+
+    @Test
+    fun profileRemovalNeverClearsAProfileWithALiveGameView() {
+        val host = FakeHost()
+        val profiles = FakeAccountProfiles()
+        val channel = activeChannel(host, accountProfiles = profiles)
+        assertSuccess(channel, "create", mapOf("renderer" to "webgl", "profileName" to "side"), 0L)
+        assertError(channel, "clearAccountProfile", mapOf("profileName" to "side"), "native_webview_error")
+        assertSuccess(channel, "clearAccountProfile", mapOf("profileName" to null), null)
+        assertSuccess(channel, "clearAccountProfile", mapOf("profileName" to "other"), null)
+        assertEquals(listOf(null, "other"), profiles.clearCalls)
+        assertEquals(0L, host.currentGeneration)
+        assertSuccess(channel, "destroy", generation(0), null)
+        assertSuccess(channel, "clearAccountProfile", mapOf("profileName" to "side"), null)
+        assertEquals(listOf(null, "other", "side"), profiles.clearCalls)
+    }
+
+    @Test
+    fun queuedCreateWaitsForTheProfileClearCallback() {
+        val host = FakeHost()
+        val profiles = FakeAccountProfiles().apply { autoComplete = false }
+        val channel = activeChannel(host, accountProfiles = profiles)
+        val clear = RecordingResult()
+        val create = RecordingResult()
+        channel.onMethodCall(MethodCall("clearAccountProfile", mapOf("profileName" to "side")), clear)
+        channel.onMethodCall(MethodCall("create", mapOf("renderer" to "webgl", "profileName" to "side")), create)
+
+        assertEquals(listOf("side"), profiles.clearCalls)
+        assertEquals(0, clear.completionCount)
+        assertEquals(0, host.createCalls)
+        profiles.complete(null)
+        assertEquals(1, clear.completionCount)
+        assertEquals(0L, create.successValue)
+        assertEquals("side", host.currentProfileName)
+    }
+
+    @Test
     fun viewportClipIsAcceptedOnlyAsACompleteFiniteRectangle() {
         val host = FakeHost()
         val channel = activeChannel(host)
@@ -1406,8 +1483,9 @@ class NativeGameWebViewChannelTest {
     private fun activeChannel(
         host: NativeGameWebViewHostOperations,
         dispatchToMain: ((() -> Unit) -> Unit) = { it() },
+        accountProfiles: NativeGameWebViewProfiles = FakeAccountProfiles(supported = false),
     ): NativeGameWebViewChannel {
-        val channel = NativeGameWebViewChannel()
+        val channel = NativeGameWebViewChannel(accountProfiles = accountProfiles)
         val attachment = channel.attachActivity(dispatchToMain)
         channel.attachHost(attachment, host)
         return channel
@@ -1620,6 +1698,8 @@ class NativeGameWebViewChannelTest {
     ) : NativeGameWebViewHostOperations {
         override var currentGeneration: Long? = null
             private set
+        override var currentProfileName: String? = null
+            private set
         var createCalls = 0
         var createFailure: RuntimeException? = null
         var reloadCalls = 0
@@ -1637,11 +1717,12 @@ class NativeGameWebViewChannelTest {
         var startupCard: NativeGameStartupCardData? = null
         val operations = mutableListOf<String>()
 
-        override fun create(): Long? {
+        override fun create(profileName: String?): Long? {
             createFailure?.let { throw it }
             val generation = createCalls.toLong()
             createCalls++
             currentGeneration = generation
+            currentProfileName = profileName
             operations += "create:$generation"
             event("created", generation)
             return generation
@@ -1702,8 +1783,28 @@ class NativeGameWebViewChannelTest {
             if (generation != currentGeneration) return false
             operations += "destroy:$generation"
             currentGeneration = null
+            currentProfileName = null
             event("destroyed", generation)
             return true
+        }
+    }
+
+    private class FakeAccountProfiles(var supported: Boolean = true) : NativeGameWebViewProfiles {
+        val clearCalls = mutableListOf<String?>()
+        var autoComplete = true
+        private var completion: ((Exception?) -> Unit)? = null
+
+        override fun isSupported() = supported
+
+        override fun clear(profileName: String?, onComplete: (Exception?) -> Unit) {
+            clearCalls += profileName
+            completion = onComplete
+            if (autoComplete) complete(null)
+        }
+
+        fun complete(error: Exception?) {
+            completion?.invoke(error)
+            completion = null
         }
     }
 

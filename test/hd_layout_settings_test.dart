@@ -7,6 +7,99 @@ import 'package:yahagi_kancolle_browser/src/layout/hd_workspace_geometry.dart';
 import 'package:flutter/widgets.dart';
 
 void main() {
+  test('default HD orders place morale after sortie experience', () {
+    const settings = HdLayoutSettings();
+    final portraitOrder = settings.portrait.map((item) => item.id).toList();
+    for (final order in [settings.orderedModules, portraitOrder]) {
+      expect(order, contains('sortie_experience'));
+      expect(
+        order.indexOf('morale_brief'),
+        order.indexOf('sortie_experience') + 1,
+      );
+    }
+    expect(settings.activeModules, ['expedition', 'repair']);
+  });
+
+  test(
+    'legacy HD orders add missing modules without displacing saved cards',
+    () {
+      final legacy = HdLayoutSettings.decode('''
+      {
+        "enabled": true,
+        "order": ["land_base", "repair", "fleet", "battle"],
+        "portrait": [
+          {"id": "quests", "span": 2},
+          {"id": "fleet", "span": 1},
+          {"id": "battle", "span": 2}
+        ]
+      }
+    ''');
+
+      final sidebar = legacy.orderedModules;
+      final portrait = legacy.portrait.map((item) => item.id).toList();
+      expect(sidebar.take(4), ['land_base', 'repair', 'fleet', 'battle']);
+      expect(portrait.take(3), ['quests', 'fleet', 'battle']);
+      expect(legacy.portrait.take(3).map((item) => item.span), [2, 1, 2]);
+      for (final order in [sidebar, portrait]) {
+        final experience = order.indexOf('sortie_experience');
+        expect(experience, greaterThan(order.indexOf('pre_sortie')));
+        expect(order.indexOf('morale_brief'), experience + 1);
+      }
+    },
+  );
+
+  test(
+    'legacy HD anchors missing morale to a customized experience position',
+    () {
+      const legacy = HdLayoutSettings(
+        sidebarOrder: ['fleet', 'sortie_experience', 'battle'],
+        portraitModules: [
+          HdBottomModule('quests', 2),
+          HdBottomModule('sortie_experience', 2),
+          HdBottomModule('battle', 1),
+        ],
+      );
+      expect(legacy.orderedModules.take(4), [
+        'fleet',
+        'sortie_experience',
+        'morale_brief',
+        'battle',
+      ]);
+      expect(legacy.portrait.take(4).map((item) => item.id), [
+        'quests',
+        'sortie_experience',
+        'morale_brief',
+        'battle',
+      ]);
+      expect(legacy.portrait.take(4).map((item) => item.span), [2, 2, 1, 1]);
+    },
+  );
+
+  test('HD keeps explicit morale positions across a settings round trip', () {
+    const custom = HdLayoutSettings(
+      sidebarOrder: ['morale_brief', 'fleet', 'battle'],
+      portraitModules: [
+        HdBottomModule('fleet', 1),
+        HdBottomModule('battle', 2),
+        HdBottomModule('morale_brief', 2),
+      ],
+      bottomModules: [HdBottomModule('morale_brief', 2)],
+    );
+    final restored = HdLayoutSettings.decode(custom.encode());
+    expect(restored.orderedModules.take(3), [
+      'morale_brief',
+      'fleet',
+      'battle',
+    ]);
+    expect(restored.portrait.take(3).map((item) => item.id), [
+      'fleet',
+      'battle',
+      'morale_brief',
+    ]);
+    expect(restored.portrait[2].span, 2);
+    expect(restored.activeModules, ['morale_brief']);
+  });
+
   test(
     'extension defaults below and preserves position across HD toggles and storage',
     () async {

@@ -1,4 +1,3 @@
-import '../widgets/app_segmented_style.dart';
 import '../theme/app_palette.dart';
 import '../settings/fleet_display_options.dart';
 import 'package:flutter/material.dart';
@@ -9,10 +8,10 @@ import '../game_state/game_state_controller.dart';
 import '../game_state/game_state.dart';
 import 'dashboard_card.dart';
 import 'separated_wrap.dart';
+import '../layout/briefing_tabs.dart';
 import '../layout/flat_empty_text.dart';
 import '../layout/flat_style.dart';
 import '../layout/flat_text_toggle.dart';
-import '../layout/flat_underline_tabs.dart';
 import '../layout/hd_dashboard_content.dart';
 import 'combat_mechanism.dart';
 import 'fleet_ship_minimal_row.dart';
@@ -386,60 +385,7 @@ class _FleetSummarySwitcher extends StatelessWidget {
           onTap: () => onSelected(fleet.id),
         ),
     ];
-    if (PanelStyleScope.isFlat(context)) {
-      return FlatUnderlineTabs(key: switcherKey, options: options);
-    }
-    final radius = AppSegmentedStyle.itemRadius(compact: true);
-    return Container(
-      key: switcherKey,
-      height: AppSegmentedStyle.compactHeight,
-      padding: AppSegmentedStyle.padding(compact: true),
-      decoration: AppSegmentedStyle.decoration(context, compact: true),
-      child: Row(
-        children: options.map((option) {
-          final isSelected = option.selected;
-          final background = option.backgroundColor;
-          return Expanded(
-            child: Material(
-              key: option.key,
-              color:
-                  background ??
-                  AppSegmentedStyle.selection(context, isSelected),
-              shape: RoundedRectangleBorder(
-                borderRadius: radius,
-                side: isSelected && background != null
-                    ? BorderSide(
-                        color: AppSegmentedStyle.selectedBorder(context),
-                      )
-                    : BorderSide.none,
-              ),
-              child: InkWell(
-                onTap: option.onTap,
-                borderRadius: radius,
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      option.label,
-                      style:
-                          AppSegmentedStyle.textStyle(
-                            context,
-                            selected: isSelected,
-                            compact: true,
-                          ).copyWith(
-                            color: !isSelected && background != null
-                                ? palette.foreground
-                                : null,
-                          ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
+    return BriefingTabs(key: switcherKey, options: options);
   }
 }
 

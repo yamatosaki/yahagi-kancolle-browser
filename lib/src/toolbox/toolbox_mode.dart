@@ -1,1 +1,9 @@
-enum ToolboxMode { export, composition, expCalc, mapQuery, mods, other }
+enum ToolboxMode {
+  export,
+  composition,
+  expCalc,
+  mapQuery,
+  moraleLookup,
+  mods,
+  other,
+}

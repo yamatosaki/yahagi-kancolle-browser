@@ -1327,6 +1327,174 @@ abstract class AppLocalizations {
   /// **'清除游戏登录状态，下次打开需要重新登录。'**
   String get logoutAndClearDesc;
 
+  /// No description provided for @accountManagement.
+  ///
+  /// In zh, this message translates to:
+  /// **'账号管理'**
+  String get accountManagement;
+
+  /// No description provided for @accountCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前账号'**
+  String get accountCurrent;
+
+  /// No description provided for @accountOthers.
+  ///
+  /// In zh, this message translates to:
+  /// **'其他账号'**
+  String get accountOthers;
+
+  /// No description provided for @accountNoCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前未登录'**
+  String get accountNoCurrent;
+
+  /// No description provided for @accountSavedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存 {count} 个账号'**
+  String accountSavedCount(int count);
+
+  /// No description provided for @accountAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加账号'**
+  String get accountAdd;
+
+  /// No description provided for @accountNewAlias.
+  ///
+  /// In zh, this message translates to:
+  /// **'新账号'**
+  String get accountNewAlias;
+
+  /// No description provided for @accountPendingAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在添加账号'**
+  String get accountPendingAdd;
+
+  /// No description provided for @accountPendingAddDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'在 DMM 登录并进入游戏。收到提督资料后会保存账号。'**
+  String get accountPendingAddDescription;
+
+  /// No description provided for @accountCancelAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消添加'**
+  String get accountCancelAdd;
+
+  /// No description provided for @accountSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存'**
+  String get accountSaved;
+
+  /// No description provided for @accountNeedsLogin.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要重新登录'**
+  String get accountNeedsLogin;
+
+  /// No description provided for @accountLoggedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'已登录'**
+  String get accountLoggedIn;
+
+  /// No description provided for @accountRetryLogin.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新登录'**
+  String get accountRetryLogin;
+
+  /// No description provided for @accountRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改备注'**
+  String get accountRename;
+
+  /// No description provided for @accountAliasLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'账号备注'**
+  String get accountAliasLabel;
+
+  /// No description provided for @accountAliasRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入备注。'**
+  String get accountAliasRequired;
+
+  /// No description provided for @accountRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'从本机移除'**
+  String get accountRemove;
+
+  /// No description provided for @accountRemoveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'从本机移除账号？'**
+  String get accountRemoveTitle;
+
+  /// No description provided for @accountRemoveDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除「{name}」在本机的登录状态。再次添加同一账号后，可继续查看原有记录。'**
+  String accountRemoveDescription(String name);
+
+  /// No description provided for @accountRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已从本机移除账号。'**
+  String get accountRemoved;
+
+  /// No description provided for @accountOperationFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'账号操作失败，请重试。'**
+  String get accountOperationFailed;
+
+  /// No description provided for @accountDuplicate.
+  ///
+  /// In zh, this message translates to:
+  /// **'此账号已添加。'**
+  String get accountDuplicate;
+
+  /// No description provided for @accountIdentityMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录的账号不匹配。请确认使用的是所选账号。'**
+  String get accountIdentityMismatch;
+
+  /// No description provided for @accountAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已添加账号，可以在账号管理中修改备注。'**
+  String get accountAdded;
+
+  /// No description provided for @accountUseExisting.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换到已有账号'**
+  String get accountUseExisting;
+
+  /// No description provided for @accountSelected.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前为{name}'**
+  String accountSelected(String name);
+
+  /// No description provided for @accountManagementUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'切回 Yahagi（DMM 官方）连接，使用原生游戏视图并开启数据捕获，即可管理此账号。'**
+  String get accountManagementUnavailable;
+
   /// No description provided for @clearQuestCache.
   ///
   /// In zh, this message translates to:
@@ -5580,6 +5748,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'连接已保存，但登录页面打开失败，请重试。'**
   String get gameConnectorNavigationFailed;
+
+  /// No description provided for @gameConnectorNavigationRestored.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开所选连接。已恢复原来的连接设置。'**
+  String get gameConnectorNavigationRestored;
 
   /// No description provided for @kcwikiReportSection.
   ///

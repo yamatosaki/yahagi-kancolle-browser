@@ -372,8 +372,8 @@ void main() {
           _practiceState(
             id,
             now,
-            id == 330 ? ['赤城'] : ['川内', '神通'],
-            id == 330 ? [7] : [3, 3],
+            id == 330 ? ['赤城', '加賀', '吹雪', '白雪'] : ['川内', '神通'],
+            id == 330 ? [11, 11, 2, 2] : [3, 3],
           ),
           now,
         );
@@ -490,13 +490,13 @@ void main() {
 
   for (final id in [330, 318, 372, 373]) {
     test(
-      'legacy full count $id is corrected on restore and server confirmation remains authoritative',
+      'legacy full count $id without a practice day is cleared on restore',
       () async {
         final currentRules = _rules();
         final goal = currentRules[id]!;
         final required = id == 318 ? 3 : 4;
         final storage = _MemoryProgress();
-        // A valid old-format cache, written before rule verification was tightened.
+        // This old cache can prove the supply total but has no practice day.
         storage.values[100] = jsonEncode({
           'account': 100,
           'records': {
@@ -549,7 +549,8 @@ void main() {
           now,
           storage: storage,
         );
-        expect(h.state.quests[id]!.progressCurrent, required);
+        expect(h.state.quests[id]!.progressCurrent, 0);
+        expect(h.state.quests[id]!.progressFlag, 2);
         expect(h.state.quests[id]!.isCompleted, isFalse);
         expect(h.state.quests[504]!.isCompleted, isTrue);
         await h.event('api_req_hokyu/charge', {}, now, reduce: false);

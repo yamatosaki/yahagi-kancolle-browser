@@ -204,6 +204,68 @@ void main() {
     },
   );
 
+  testWidgets('B107 shows the eligible fleets for each map', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final engine = (await tester.runAsync(QuestProgressEngine.load))!;
+    final controller = GameStateController(
+      questProgress: engine,
+      initialState: GameState(
+        memberId: 100,
+        hasMasterData: true,
+        hasPortData: true,
+        fleets: const [
+          Fleet(id: 1, name: '', shipIds: [1, 2, 3, 4, 5, 6]),
+          Fleet(id: 2, name: '', shipIds: [7, 8, 9, 10]),
+        ],
+        ships: {
+          for (var id = 1; id <= 10; id++)
+            id: OwnedShip(
+              id: id,
+              masterId: id == 1 || id == 7 ? 1 : 2,
+              level: 1,
+            ),
+        },
+        masterShips: const {
+          1: MasterShip(id: 1, name: '軽巡', shipTypeId: 3),
+          2: MasterShip(id: 2, name: '駆逐', shipTypeId: 2),
+        },
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: QuestCenterPage(
+          controller: controller,
+          catalog: QuestCatalog(const [
+            QuestCatalogEntry(
+              gameId: 869,
+              code: 'B107',
+              name: '補給線の安全を確保せよ！',
+              description: '确保补给线安全。',
+            ),
+          ]),
+          mode: QuestCenterMode.all,
+          initialQuestId: 869,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Finder row(String map) =>
+        find.ancestor(of: find.text('$map A'), matching: find.byType(Wrap));
+    Finder fleetIn(String map, String fleet) =>
+        find.descendant(of: row(map), matching: find.text(fleet));
+
+    for (final map in ['1-3', '1-4']) {
+      expect(fleetIn(map, '第一舰队'), findsOneWidget);
+      expect(fleetIn(map, '第二舰队'), findsOneWidget);
+    }
+    expect(fleetIn('1-5', '第一舰队'), findsNothing);
+    expect(fleetIn('1-5', '第二舰队'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'resources and choice rewards survive quest states and mode changes',
     (tester) async {

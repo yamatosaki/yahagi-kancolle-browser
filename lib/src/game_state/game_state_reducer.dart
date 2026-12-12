@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import '../battle/sortie_damage_control_ledger.dart';
 import '../bridge/captured_api_event.dart';
@@ -12,16 +13,25 @@ import 'quest_text_normalizer.dart';
 
 export 'game_api_decoder.dart' show GameApiParseException;
 
+typedef _PresetRecord = ({int slot, String name, List<int> shipIds});
+
 class GameStateReducer {
   GameStateReducer({this.masterShipNames = const MasterShipNames()});
 
   final MasterShipNames masterShipNames;
+  late final Random _presetIdentityRandom = Random.secure();
 
   bool supportsPath(String path) =>
       GameCapturePathCatalog.gameState.contains(path);
 
   GameState reduce(GameState state, CapturedApiEvent event) {
     if (!supportsPath(event.path)) {
+      return state;
+    }
+    // Slot mutations cannot safely use the account cache after capture restart.
+    if (!state.hasLiveFleetPresets &&
+        GameCapturePathCatalog.fleetPresets.contains(event.path) &&
+        event.path != '/kcsapi/api_get_member/preset_deck') {
       return state;
     }
 
@@ -31,6 +41,7 @@ class GameStateReducer {
       // api_result_msg. Its state transition is driven by request parameters.
       allowMissingData:
           GameCapturePathCatalog.battleRetreat.contains(event.path) ||
+          GameCapturePathCatalog.fleetPresets.contains(event.path) ||
           event.path == '/kcsapi/api_req_hensei/change' ||
           event.path == '/kcsapi/api_req_hensei/combined' ||
           event.path == '/kcsapi/api_req_kaisou/slotset' ||
@@ -288,6 +299,28 @@ class GameStateReducer {
       '/kcsapi/api_req_hensei/preset_select' => _formationPresetSelect(
         state,
         _requiredMap(data, 'formation preset'),
+        event,
+        origin,
+      ),
+      '/kcsapi/api_get_member/preset_deck' => _fleetPresetSnapshot(
+        state,
+        data,
+        event,
+        origin,
+      ),
+      '/kcsapi/api_req_hensei/preset_register' => _fleetPresetRegister(
+        state,
+        data,
+        event,
+        origin,
+      ),
+      '/kcsapi/api_req_hensei/preset_delete' => _fleetPresetDelete(
+        state,
+        event,
+        origin,
+      ),
+      '/kcsapi/api_req_hensei/preset_order_change' => _fleetPresetReorder(
+        state,
         event,
         origin,
       ),
@@ -1593,6 +1626,233 @@ class GameStateReducer {
     );
   }
 
+  GameState _fleetPresetSnapshot(
+    GameState state,
+    Object? data,
+    CapturedApiEvent event,
+    String origin,
+  ) {
+    if (data is! Map) return state;
+    final capacity = _strictInt(data['api_max_num']);
+    final rawDeck = data['api_deck'];
+    if (capacity == null || capacity < 0) return state;
+
+    final records = <_PresetRecord>[];
+    if (rawDeck is Map) {
+      final seenSlots = <int>{};
+      for (final entry in rawDeck.entries) {
+        final record = _parseFleetPreset(entry.value);
+        if (record == null ||
+            record.slot != _strictInt(entry.key) ||
+            record.slot > capacity ||
+            !seenSlots.add(record.slot)) {
+          return state;
+        }
+        records.add(record);
+      }
+    } else if (rawDeck is! List || rawDeck.isNotEmpty) {
+      return state;
+    }
+    records.sort((left, right) => left.slot.compareTo(right.slot));
+
+    final previous = state.fleetPresets;
+    if (state.hasLiveFleetPresets &&
+        previous != null &&
+        previous.length == records.length &&
+        previous.indexed.every((entry) {
+          final (index, preset) = entry;
+          final record = records[index];
+          return preset.slot == record.slot &&
+              _presetSignature(preset.name, preset.shipIds) ==
+                  _presetSignature(record.name, record.shipIds);
+        })) {
+      if (state.fleetPresetCapacity == capacity) {
+        return state;
+      }
+      return state.copyWith(
+        fleetPresetCapacity: capacity,
+        serverOrigin: origin,
+        updatedAt: event.capturedAt,
+      );
+    }
+
+    final previousBySignature = <String, List<FleetPreset>>{};
+    for (final preset in previous ?? const <FleetPreset>[]) {
+      final signature = _presetSignature(preset.name, preset.shipIds);
+      (previousBySignature[signature] ??= []).add(preset);
+    }
+    final counts = <String, int>{};
+    for (final record in records) {
+      final signature = _presetSignature(record.name, record.shipIds);
+      counts.update(signature, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final updated = <FleetPreset>[];
+    for (final record in records) {
+      final signature = _presetSignature(record.name, record.shipIds);
+      final previousMatches = previousBySignature[signature];
+      // A refresh may follow missed reorder, overwrite, or delete requests.
+      // Move an existing identity only when the exact match is unambiguous.
+      final previousId = counts[signature] == 1 && previousMatches?.length == 1
+          ? previousMatches!.single.trackingId
+          : null;
+      updated.add(_createFleetPreset(record, trackingId: previousId));
+    }
+    return state.copyWith(
+      fleetPresets: List.unmodifiable(updated),
+      fleetPresetCapacity: capacity,
+      hasLiveFleetPresets: true,
+      serverOrigin: origin,
+      updatedAt: event.capturedAt,
+    );
+  }
+
+  GameState _fleetPresetRegister(
+    GameState state,
+    Object? data,
+    CapturedApiEvent event,
+    String origin,
+  ) {
+    final presets = state.fleetPresets;
+    final record = _parseFleetPreset(data);
+    if (presets == null ||
+        record == null ||
+        !_isKnownPresetSlot(state, record.slot) ||
+        (event.requestParams.containsKey('api_preset_no') &&
+            _strictInt(event.requestParams['api_preset_no']) != record.slot)) {
+      return _invalidateFleetPresetSnapshot(state, event, origin);
+    }
+    final index = presets.indexWhere((preset) => preset.slot == record.slot);
+    final existing = index < 0 ? null : presets[index];
+    if (existing != null &&
+        _presetSignature(existing.name, existing.shipIds) ==
+            _presetSignature(record.name, record.shipIds)) {
+      return state;
+    }
+    final updated = <FleetPreset>[
+      for (final preset in presets)
+        if (preset.slot != record.slot) preset,
+      _createFleetPreset(record, trackingId: existing?.trackingId),
+    ]..sort((left, right) => left.slot.compareTo(right.slot));
+    return state.copyWith(
+      fleetPresets: List.unmodifiable(updated),
+      serverOrigin: origin,
+      updatedAt: event.capturedAt,
+    );
+  }
+
+  GameState _fleetPresetDelete(
+    GameState state,
+    CapturedApiEvent event,
+    String origin,
+  ) {
+    final presets = state.fleetPresets;
+    final slot = _strictInt(event.requestParams['api_preset_no']);
+    if (presets == null || slot == null || !_isKnownPresetSlot(state, slot)) {
+      return _invalidateFleetPresetSnapshot(state, event, origin);
+    }
+    final updated = presets.where((preset) => preset.slot != slot).toList();
+    if (updated.length == presets.length) return state;
+    return state.copyWith(
+      fleetPresets: List.unmodifiable(updated),
+      serverOrigin: origin,
+      updatedAt: event.capturedAt,
+    );
+  }
+
+  GameState _fleetPresetReorder(
+    GameState state,
+    CapturedApiEvent event,
+    String origin,
+  ) {
+    final presets = state.fleetPresets;
+    final from = _strictInt(event.requestParams['api_preset_from']);
+    final to = _strictInt(event.requestParams['api_preset_to']);
+    if (presets == null ||
+        from == null ||
+        to == null ||
+        !_isKnownPresetSlot(state, from) ||
+        !_isKnownPresetSlot(state, to)) {
+      return _invalidateFleetPresetSnapshot(state, event, origin);
+    }
+    if (from == to ||
+        !presets.any((preset) => preset.slot == from || preset.slot == to)) {
+      return state;
+    }
+    final updated = <FleetPreset>[
+      for (final preset in presets)
+        if (preset.slot == from || preset.slot == to)
+          FleetPreset(
+            slot: preset.slot == from ? to : from,
+            name: preset.name,
+            shipIds: preset.shipIds,
+            trackingId: preset.trackingId,
+          )
+        else
+          preset,
+    ]..sort((left, right) => left.slot.compareTo(right.slot));
+    return state.copyWith(
+      fleetPresets: List.unmodifiable(updated),
+      serverOrigin: origin,
+      updatedAt: event.capturedAt,
+    );
+  }
+
+  bool _isKnownPresetSlot(GameState state, int slot) =>
+      slot > 0 && slot <= (state.fleetPresetCapacity ?? slot);
+
+  // A successful mutation may already have changed the server's list. Retain
+  // the last known records for matching, but suspend tracking until a refresh.
+  GameState _invalidateFleetPresetSnapshot(
+    GameState state,
+    CapturedApiEvent event,
+    String origin,
+  ) => state.copyWith(
+    hasLiveFleetPresets: false,
+    serverOrigin: origin,
+    updatedAt: event.capturedAt,
+  );
+
+  _PresetRecord? _parseFleetPreset(Object? data) {
+    if (data is! Map) return null;
+    final slot = _strictInt(data['api_preset_no']);
+    final name = data['api_name'];
+    final rawShipIds = data['api_ship'];
+    if (slot == null || slot <= 0 || name is! String || rawShipIds is! List) {
+      return null;
+    }
+    final shipIds = <int>{};
+    for (final raw in rawShipIds) {
+      final id = _strictInt(raw);
+      if (id == null || id < -1 || (id > 0 && !shipIds.add(id))) return null;
+    }
+    return (slot: slot, name: name, shipIds: List.unmodifiable(shipIds));
+  }
+
+  FleetPreset _createFleetPreset(_PresetRecord record, {String? trackingId}) =>
+      FleetPreset(
+        slot: record.slot,
+        name: record.name,
+        shipIds: record.shipIds,
+        trackingId:
+            trackingId ??
+            List.generate(
+              8,
+              (_) => _presetIdentityRandom
+                  .nextInt(1 << 16)
+                  .toRadixString(16)
+                  .padLeft(4, '0'),
+            ).join(),
+      );
+
+  String _presetSignature(String name, List<int> shipIds) =>
+      jsonEncode([name, ...shipIds]);
+
+  int? _strictInt(Object? value) => switch (value) {
+    int number => number,
+    String text => int.tryParse(text),
+    _ => null,
+  };
+
   Fleet _setFleetShip(Fleet fleet, int position, int shipId) {
     final slots = List<int>.generate(
       fleet.slotCount,
@@ -1879,6 +2139,7 @@ class GameStateReducer {
     String origin, {
     bool hasPortData = false,
   }) {
+    _validatePortDeck(state, data);
     final snapshot = _snapshot(
       state,
       data,
@@ -1891,6 +2152,52 @@ class GameStateReducer {
         for (final base in snapshot.landBases) base.copyWith(clearHp: true),
       ],
     );
+  }
+
+  void _validatePortDeck(GameState state, Map<String, Object?> data) {
+    final key = data.containsKey('api_deck_port')
+        ? 'api_deck_port'
+        : 'api_deck';
+    if (!data.containsKey(key)) return;
+    final member = _asInt(_optionalMap(data['api_basic'])?['api_member_id']);
+    final previous = {
+      for (final fleet in _forMember(state, member).fleets) fleet.id: fleet,
+    };
+    final onExpedition = {
+      for (final fleet in previous.values)
+        if (fleet.mission.state > 0) fleet.id,
+    };
+    final fleetIds = <int>{};
+    for (final value in _requiredList(data[key], key)) {
+      final row = _requiredMap(value, 'port fleet');
+      final id = _strictInt(row['api_id']);
+      if (id == null || id <= 0 || !fleetIds.add(id)) {
+        throw const GameApiParseException('回港舰队编号无效或重复');
+      }
+      // Legacy partial rows can omit status, but that must not turn a known
+      // expedition into a return or supply an inferred idle state.
+      final wasAway = onExpedition.remove(id);
+      if (!wasAway && !row.containsKey('api_mission')) continue;
+      final mission = row['api_mission'];
+      final status = mission is List && mission.isNotEmpty
+          ? _strictInt(mission.first)
+          : null;
+      if (status == null || status < 0) {
+        throw const GameApiParseException('回港舰队缺少有效的远征状态');
+      }
+      // Dropping a known crew would incorrectly unblock those ships. An
+      // empty crew without a prior roster cannot unblock any known members.
+      if (status > 0 &&
+          (previous[id]?.shipIds.any((ship) => ship > 0) ?? false)) {
+        final ships = row['api_ship'];
+        if (ships is! List || !ships.any((id) => (_strictInt(id) ?? 0) > 0)) {
+          throw const GameApiParseException('回港远征舰队缺少成员');
+        }
+      }
+    }
+    if (onExpedition.isNotEmpty) {
+      throw const GameApiParseException('回港数据缺少正在远征的舰队');
+    }
   }
 
   GameState _mapInfo(

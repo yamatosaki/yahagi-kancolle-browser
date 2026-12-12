@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Build
 import android.view.View
-import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -82,7 +81,7 @@ internal object NativeGameWebViewConfigurator {
             onApplied(NativeGameWebViewConfigurationAction.TAP_HIGHLIGHT_SCRIPT_SET)
         }
 
-        CookieManager.getInstance().apply {
+        AndroidNativeGameWebViewProfiles.cookiesFor(webView).apply {
             setAcceptCookie(true)
             onApplied(NativeGameWebViewConfigurationAction.ACCEPT_COOKIE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {

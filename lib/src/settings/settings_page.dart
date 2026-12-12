@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../account/account_profiles.dart';
 import '../widgets/lazy_indexed_stack.dart';
 
 import '../audio/game_audio_controller.dart';
@@ -96,6 +97,10 @@ class SettingsPage extends StatefulWidget {
     this.onEditHeaderResources,
     this.onEditDashboardLayout,
     this.onEditHdLayout,
+    this.accountProfilesController,
+    this.onOpenAccountGame,
+    this.isAccountBattleActive,
+    this.isAccountProfileBound,
   });
 
   final LayoutSettingsController layoutSettingsController;
@@ -145,6 +150,10 @@ class SettingsPage extends StatefulWidget {
   final VoidCallback? onEditHeaderResources;
   final VoidCallback? onEditDashboardLayout;
   final VoidCallback? onEditHdLayout;
+  final AccountProfilesController? accountProfilesController;
+  final VoidCallback? onOpenAccountGame;
+  final bool Function()? isAccountBattleActive;
+  final bool Function()? isAccountProfileBound;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -213,6 +222,10 @@ class _SettingsPageState extends State<SettingsPage> {
           browserController: settings.browserController,
           gameConnectorController: settings.gameConnectorController,
           gameStateController: settings.gameStateController,
+          accountProfilesController: settings.accountProfilesController,
+          onOpenAccountGame: settings.onOpenAccountGame,
+          isAccountBattleActive: settings.isAccountBattleActive,
+          isAccountProfileBound: settings.isAccountProfileBound,
         ),
         DataSettingsPage(
           captureModeController: settings.captureModeController,

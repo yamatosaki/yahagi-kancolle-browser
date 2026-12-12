@@ -73,6 +73,18 @@ class GameStateSerializer {
           },
         )
         .toList(),
+    if (state.fleetPresets case final presets?)
+      'fleetPresets': [
+        for (final preset in presets)
+          {
+            'slot': preset.slot,
+            'name': preset.name,
+            'shipIds': preset.shipIds,
+            'trackingId': preset.trackingId,
+          },
+      ],
+    if (state.fleetPresetCapacity != null)
+      'fleetPresetCapacity': state.fleetPresetCapacity,
     'repairDocks': state.repairDocks
         .map(
           (r) => {
@@ -722,6 +734,15 @@ class GameStateSerializer {
       }
 
       final updatedAt = _int(map['updatedAt']);
+      final rawPresetCapacity = map['fleetPresetCapacity'];
+      final fleetPresetCapacity =
+          rawPresetCapacity is int && rawPresetCapacity >= 0
+          ? rawPresetCapacity
+          : null;
+      final fleetPresets = _readFleetPresets(
+        map['fleetPresets'],
+        fleetPresetCapacity,
+      );
       return GameState(
         memberId: _int(map['memberId']) ?? 0,
         admiralLevel: _int(map['admiralLevel']) ?? 0,
@@ -739,6 +760,8 @@ class GameStateSerializer {
         activeQuestCount: _int(map['activeQuestCount']) ?? 0,
         questCapacity: _int(map['questCapacity']) ?? 5,
         fleets: fleets,
+        fleetPresets: fleetPresets,
+        fleetPresetCapacity: fleetPresets == null ? null : fleetPresetCapacity,
         repairDocks: repairDocks,
         constructionDocks: constructionDocks,
         landBases: landBases,
@@ -760,6 +783,45 @@ class GameStateSerializer {
     } catch (e) {
       return GameState.empty;
     }
+  }
+
+  static List<FleetPreset>? _readFleetPresets(Object? value, int? capacity) {
+    if (value is! List) return null;
+    final presets = <FleetPreset>[];
+    final slots = <int>{};
+    final trackingIds = <String>{};
+    for (final item in value) {
+      if (item is! Map) return null;
+      final slot = item['slot'];
+      final name = item['name'];
+      final trackingId = item['trackingId'];
+      final rawShipIds = item['shipIds'];
+      if (slot is! int ||
+          slot <= 0 ||
+          (capacity != null && slot > capacity) ||
+          !slots.add(slot) ||
+          name is! String ||
+          trackingId is! String ||
+          trackingId.trim().isEmpty ||
+          !trackingIds.add(trackingId) ||
+          rawShipIds is! List) {
+        return null;
+      }
+      final shipIds = <int>{};
+      for (final id in rawShipIds) {
+        if (id is! int || id <= 0 || !shipIds.add(id)) return null;
+      }
+      presets.add(
+        FleetPreset(
+          slot: slot,
+          name: name,
+          shipIds: List.unmodifiable(shipIds),
+          trackingId: trackingId,
+        ),
+      );
+    }
+    presets.sort((left, right) => left.slot.compareTo(right.slot));
+    return List.unmodifiable(presets);
   }
 
   static int? _int(Object? value) {

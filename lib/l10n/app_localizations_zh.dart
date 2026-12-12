@@ -659,6 +659,97 @@ class AppLocalizationsZh extends AppLocalizations {
   String get logoutAndClearDesc => '清除游戏登录状态，下次打开需要重新登录。';
 
   @override
+  String get accountManagement => '账号管理';
+
+  @override
+  String get accountCurrent => '当前账号';
+
+  @override
+  String get accountOthers => '其他账号';
+
+  @override
+  String get accountNoCurrent => '当前未登录';
+
+  @override
+  String accountSavedCount(int count) {
+    return '已保存 $count 个账号';
+  }
+
+  @override
+  String get accountAdd => '添加账号';
+
+  @override
+  String get accountNewAlias => '新账号';
+
+  @override
+  String get accountPendingAdd => '正在添加账号';
+
+  @override
+  String get accountPendingAddDescription => '在 DMM 登录并进入游戏。收到提督资料后会保存账号。';
+
+  @override
+  String get accountCancelAdd => '取消添加';
+
+  @override
+  String get accountSaved => '已保存';
+
+  @override
+  String get accountNeedsLogin => '需要重新登录';
+
+  @override
+  String get accountLoggedIn => '已登录';
+
+  @override
+  String get accountRetryLogin => '重新登录';
+
+  @override
+  String get accountRename => '修改备注';
+
+  @override
+  String get accountAliasLabel => '账号备注';
+
+  @override
+  String get accountAliasRequired => '请输入备注。';
+
+  @override
+  String get accountRemove => '从本机移除';
+
+  @override
+  String get accountRemoveTitle => '从本机移除账号？';
+
+  @override
+  String accountRemoveDescription(String name) {
+    return '清除「$name」在本机的登录状态。再次添加同一账号后，可继续查看原有记录。';
+  }
+
+  @override
+  String get accountRemoved => '已从本机移除账号。';
+
+  @override
+  String get accountOperationFailed => '账号操作失败，请重试。';
+
+  @override
+  String get accountDuplicate => '此账号已添加。';
+
+  @override
+  String get accountIdentityMismatch => '登录的账号不匹配。请确认使用的是所选账号。';
+
+  @override
+  String get accountAdded => '已添加账号，可以在账号管理中修改备注。';
+
+  @override
+  String get accountUseExisting => '切换到已有账号';
+
+  @override
+  String accountSelected(String name) {
+    return '当前为$name';
+  }
+
+  @override
+  String get accountManagementUnavailable =>
+      '切回 Yahagi（DMM 官方）连接，使用原生游戏视图并开启数据捕获，即可管理此账号。';
+
+  @override
   String get clearQuestCache => '清理任务数据缓存';
 
   @override
@@ -2926,6 +3017,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gameConnectorNavigationFailed => '连接已保存，但登录页面打开失败，请重试。';
 
   @override
+  String get gameConnectorNavigationRestored => '无法打开所选连接。已恢复原来的连接设置。';
+
+  @override
   String get kcwikiReportSection => 'KCWiki 数据贡献';
 
   @override
@@ -5016,6 +5110,97 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get logoutAndClearDesc => '清除遊戲登入狀態，下次開啟需要重新登入。';
+
+  @override
+  String get accountManagement => '帳號管理';
+
+  @override
+  String get accountCurrent => '目前帳號';
+
+  @override
+  String get accountOthers => '其他帳號';
+
+  @override
+  String get accountNoCurrent => '目前未登入';
+
+  @override
+  String accountSavedCount(int count) {
+    return '已儲存 $count 個帳號';
+  }
+
+  @override
+  String get accountAdd => '新增帳號';
+
+  @override
+  String get accountNewAlias => '新帳號';
+
+  @override
+  String get accountPendingAdd => '正在新增帳號';
+
+  @override
+  String get accountPendingAddDescription => '在 DMM 登入並進入遊戲。收到提督資料後會儲存帳號。';
+
+  @override
+  String get accountCancelAdd => '取消新增';
+
+  @override
+  String get accountSaved => '已儲存';
+
+  @override
+  String get accountNeedsLogin => '需要重新登入';
+
+  @override
+  String get accountLoggedIn => '已登入';
+
+  @override
+  String get accountRetryLogin => '重新登入';
+
+  @override
+  String get accountRename => '修改備註';
+
+  @override
+  String get accountAliasLabel => '帳號備註';
+
+  @override
+  String get accountAliasRequired => '請輸入備註。';
+
+  @override
+  String get accountRemove => '從本機移除';
+
+  @override
+  String get accountRemoveTitle => '從本機移除帳號？';
+
+  @override
+  String accountRemoveDescription(String name) {
+    return '清除「$name」在本機的登入狀態。再次新增同一帳號後，可繼續查看原有紀錄。';
+  }
+
+  @override
+  String get accountRemoved => '已從本機移除帳號。';
+
+  @override
+  String get accountOperationFailed => '帳號操作失敗，請重試。';
+
+  @override
+  String get accountDuplicate => '此帳號已新增。';
+
+  @override
+  String get accountIdentityMismatch => '登入的帳號不符。請確認使用的是所選帳號。';
+
+  @override
+  String get accountAdded => '已新增帳號，可以在帳號管理中修改備註。';
+
+  @override
+  String get accountUseExisting => '切換到已有帳號';
+
+  @override
+  String accountSelected(String name) {
+    return '目前為$name';
+  }
+
+  @override
+  String get accountManagementUnavailable =>
+      '切回 Yahagi（DMM 官方）連線，使用原生遊戲畫面並開啟資料擷取，即可管理此帳號。';
 
   @override
   String get clearQuestCache => '清理任務資料快取';
@@ -7285,6 +7470,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get gameConnectorNavigationFailed => '連線已儲存，但登入頁面開啟失敗，請重試。';
+
+  @override
+  String get gameConnectorNavigationRestored => '無法開啟所選連線。已恢復原本的連線設定。';
 
   @override
   String get kcwikiReportSection => 'KCWiki 資料貢獻';

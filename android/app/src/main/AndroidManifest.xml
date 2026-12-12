@@ -15,7 +15,7 @@
         android:maxSdkVersion="28" />
     
     <application
-        android:label="ヤハギ"
+        android:label="${yahagiAppLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:networkSecurityConfig="@xml/network_security_config"

@@ -22,6 +22,7 @@ if (releaseSigningAvailable) {
 val releaseTaskRequested = gradle.startParameter.taskNames.any {
     it.contains("release", ignoreCase = true)
 }
+val separateMoraleDebug = providers.gradleProperty("yahagiMoraleDebug").orNull == "true"
 if (releaseTaskRequested && !releaseSigningAvailable) {
     throw GradleException(
         "Release signing properties not found at $releaseSigningPropertiesFile",
@@ -58,6 +59,7 @@ android {
 
     defaultConfig {
         applicationId = "app.yahagi.kancollebrowser"
+        manifestPlaceholders["yahagiAppLabel"] = "ヤハギ"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -79,6 +81,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (separateMoraleDebug) {
+                applicationIdSuffix = ".morale_debug"
+                manifestPlaceholders["yahagiAppLabel"] = "ヤハギ Debug"
+            }
+        }
         release {
             if (releaseSigningAvailable) {
                 signingConfig = signingConfigs.getByName("release")

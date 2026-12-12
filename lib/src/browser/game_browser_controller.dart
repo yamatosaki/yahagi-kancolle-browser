@@ -68,6 +68,7 @@ final class GameBrowserController extends ChangeNotifier {
   Uri _homeUri;
   final OriginCookieManagerPort _originCookieManagerPort;
   final FutureOr<void> Function()? onSessionReset;
+  Future<void> Function(Uri target)? replaceHomeSurface;
   int _sessionResetGeneration = 0;
   bool _initialHomePrepared = false;
   Future<void>? _initialHomePreparation;
@@ -116,6 +117,8 @@ final class GameBrowserController extends ChangeNotifier {
   }
 
   Future<void> switchHome(Uri target) async {
+    final replace = replaceHomeSurface;
+    if (replace != null) return replace(target);
     final generation = ++_sessionResetGeneration;
     await onSessionReset?.call();
     if (generation != _sessionResetGeneration) return;
@@ -134,6 +137,25 @@ final class GameBrowserController extends ChangeNotifier {
     await port.loadUri(target);
   }
 
+  /// Called after the previous native surface has retired and before creating
+  /// a surface bound to a different profile.
+  Future<void> resetForNewSurface({Uri? home}) async {
+    final generation = ++_sessionResetGeneration;
+    await onSessionReset?.call();
+    if (generation != _sessionResetGeneration) {
+      throw StateError('The game surface changed during session reset');
+    }
+    _homeUri = home ?? _homeUri;
+    _initialHomePrepared = false;
+    _initialHomePreparation = null;
+    _dmmRegionCompatibility.reset();
+    _mode = GameBrowserMode.realWeb;
+    _loadState = GamePageLoadState.idle;
+    _errorMessage = null;
+    _updateDisplayAddress(_homeUri.toString());
+    notifyListeners();
+  }
+
   Future<void> prepareInitialHome() {
     if (_initialHomePrepared) return Future<void>.value();
     final existing = _initialHomePreparation;
@@ -150,8 +172,12 @@ final class GameBrowserController extends ChangeNotifier {
   }
 
   Future<void> _prepareInitialHome() async {
-    await _clearEphemeralSessionFor(_homeUri);
-    _initialHomePrepared = true;
+    final home = _homeUri;
+    final generation = _sessionResetGeneration;
+    await _clearEphemeralSessionFor(home);
+    if (_homeUri == home && _sessionResetGeneration == generation) {
+      _initialHomePrepared = true;
+    }
   }
 
   Future<void> _clearEphemeralSessionFor(Uri entryUri) async {

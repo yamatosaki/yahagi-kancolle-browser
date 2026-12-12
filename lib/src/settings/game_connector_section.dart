@@ -2,6 +2,7 @@ import '../theme/app_palette.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../account/account_profiles.dart';
 import '../browser/game_browser_controller.dart';
 import '../widgets/top_notice.dart';
 import 'game_connector.dart';
@@ -13,10 +14,17 @@ class GameConnectorSection extends StatelessWidget {
     super.key,
     required this.controller,
     required this.browserController,
+    this.accountProfilesController,
   });
 
   final GameConnectorController controller;
   final GameBrowserController browserController;
+  final AccountProfilesController? accountProfilesController;
+
+  bool get _canChange =>
+      !controller.isBusy &&
+      accountProfilesController?.busy != true &&
+      accountProfilesController?.adding != true;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +32,7 @@ class GameConnectorSection extends StatelessWidget {
         AppLocalizations.of(context) ??
         lookupAppLocalizations(const Locale('zh'));
     return AnimatedBuilder(
-      animation: controller,
+      animation: Listenable.merge([controller, accountProfilesController]),
       builder: (context, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -63,7 +71,7 @@ class GameConnectorSection extends StatelessWidget {
     final selected = controller.connector == connector;
     return InkWell(
       key: key,
-      onTap: controller.isBusy || selected
+      onTap: !_canChange || selected
           ? null
           : () => _requestChange(context, connector),
       child: Padding(
@@ -109,6 +117,7 @@ class GameConnectorSection extends StatelessWidget {
     BuildContext context,
     GameConnector target,
   ) async {
+    if (!_canChange) return;
     final l10n =
         AppLocalizations.of(context) ??
         lookupAppLocalizations(const Locale('zh'));
@@ -154,15 +163,18 @@ class GameConnectorSection extends StatelessWidget {
       if (confirmed != true || !context.mounted) return;
     }
 
+    if (!_canChange) return;
+    final previous = controller.connector;
     final result = await controller.change(target);
-    if (!context.mounted) return;
     if (result == GameConnectorChangeResult.saveFailed ||
         result == GameConnectorChangeResult.busy) {
-      TopNotice.show(
-        context,
-        message: l10n.gameConnectorSaveFailed,
-        tone: TopNoticeTone.error,
-      );
+      if (context.mounted) {
+        TopNotice.show(
+          context,
+          message: l10n.gameConnectorSaveFailed,
+          tone: TopNoticeTone.error,
+        );
+      }
       return;
     }
 
@@ -175,12 +187,18 @@ class GameConnectorSection extends StatelessWidget {
         tone: TopNoticeTone.success,
       );
     } catch (_) {
+      var message = l10n.gameConnectorNavigationFailed;
+      if (browserController.replaceHomeSurface != null &&
+          browserController.homeUri == previous.entryUri &&
+          controller.connector == target) {
+        final restored = await controller.change(previous);
+        if (restored == GameConnectorChangeResult.applied ||
+            restored == GameConnectorChangeResult.unchanged) {
+          message = l10n.gameConnectorNavigationRestored;
+        }
+      }
       if (!context.mounted) return;
-      TopNotice.show(
-        context,
-        message: l10n.gameConnectorNavigationFailed,
-        tone: TopNoticeTone.error,
-      );
+      TopNotice.show(context, message: message, tone: TopNoticeTone.error);
     }
   }
 }

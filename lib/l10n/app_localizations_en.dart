@@ -703,6 +703,106 @@ class AppLocalizationsEn extends AppLocalizations {
       'Clear the game login session. You will need to log in again next time.';
 
   @override
+  String get accountManagement => 'Account management';
+
+  @override
+  String get accountCurrent => 'Current account';
+
+  @override
+  String get accountOthers => 'Other accounts';
+
+  @override
+  String get accountNoCurrent => 'No account signed in';
+
+  @override
+  String accountSavedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count saved accounts',
+      one: '1 saved account',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get accountAdd => 'Add account';
+
+  @override
+  String get accountNewAlias => 'New account';
+
+  @override
+  String get accountPendingAdd => 'Adding an account';
+
+  @override
+  String get accountPendingAddDescription =>
+      'Sign in to DMM and enter the game. The account is saved once admiral data is received.';
+
+  @override
+  String get accountCancelAdd => 'Cancel adding';
+
+  @override
+  String get accountSaved => 'Saved';
+
+  @override
+  String get accountNeedsLogin => 'Sign-in required';
+
+  @override
+  String get accountLoggedIn => 'Signed in';
+
+  @override
+  String get accountRetryLogin => 'Sign in again';
+
+  @override
+  String get accountRename => 'Edit label';
+
+  @override
+  String get accountAliasLabel => 'Account label';
+
+  @override
+  String get accountAliasRequired => 'Enter an account label.';
+
+  @override
+  String get accountRemove => 'Remove from this device';
+
+  @override
+  String get accountRemoveTitle => 'Remove this account?';
+
+  @override
+  String accountRemoveDescription(String name) {
+    return 'Clear the saved sign-in for $name on this device. Add the account again to access its existing records.';
+  }
+
+  @override
+  String get accountRemoved => 'Account removed from this device.';
+
+  @override
+  String get accountOperationFailed =>
+      'Could not complete the account action. Try again.';
+
+  @override
+  String get accountDuplicate => 'This account is already saved.';
+
+  @override
+  String get accountIdentityMismatch => 'Sign in with the selected account.';
+
+  @override
+  String get accountAdded =>
+      'Account added. Its label can be changed in Account management.';
+
+  @override
+  String get accountUseExisting => 'Switch to the saved account';
+
+  @override
+  String accountSelected(String name) {
+    return 'Current account $name';
+  }
+
+  @override
+  String get accountManagementUnavailable =>
+      'To manage this account, use the Yahagi (official DMM) connection, native game view, and data capture.';
+
+  @override
   String get clearQuestCache => 'Clear quest data cache';
 
   @override
@@ -3077,6 +3177,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get gameConnectorNavigationFailed =>
       'The connection was saved, but the login page could not be opened. Please try again.';
+
+  @override
+  String get gameConnectorNavigationRestored =>
+      'Could not open the selected connection. The previous connection setting was restored.';
 
   @override
   String get kcwikiReportSection => 'KCWiki data contribution';

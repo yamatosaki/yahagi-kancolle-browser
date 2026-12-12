@@ -48,6 +48,7 @@ class GadgetBypassWebViewClient(
     private val needsKanxyScriptFallback: (WebView) -> Boolean = { false },
     private val isKanxyDiagnosticsEnabled: () -> Boolean = { false },
     private val onKanxyMainScript: (KanxyDiagnosticStatus) -> Unit = {},
+    private val fallbackCookieLookup: (String) -> String? = { CookieManager.getInstance().getCookie(it) },
 ) : WebViewClient() {
 
     private companion object {
@@ -171,7 +172,7 @@ class GadgetBypassWebViewClient(
                     ?.let(GameResourceCacheRules::isShareableStaticUri) == true
                 val alreadyHasCookie = requestHeaders.keys.any { it.equals("Cookie", true) }
                 val cookie = if (shareable || alreadyHasCookie) null else {
-                    runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+                    runCatching { fallbackCookieLookup(url) }.getOrNull()
                 }
                 GameResourceCacheRules.withFallbackCookie(requestHeaders, cookie)
             }

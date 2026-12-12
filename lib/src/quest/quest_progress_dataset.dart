@@ -213,6 +213,7 @@ const _integerArrays = {
   'mapcell',
   'materialShipType',
   'flagshipId',
+  'flagshipExactId',
   'secondshipId',
   'flagshiptype',
   'flagshipclass',
@@ -223,6 +224,7 @@ const _groups = {
   'escortshipId',
   'escortshipIdAll',
   'escortshiptype',
+  'escortshiptypeAny',
   'escortshipclass',
 };
 
@@ -240,6 +242,12 @@ void _validateGoal(Map<String, dynamic> goal, int id) {
         }
       case 'fuzzy':
         if (value is! bool) throw FormatException('Invalid fuzzy flag for $id');
+      case 'dailyPrerequisite':
+        if (value is! String ||
+            goal[value] is! Map ||
+            !const {1, 8, 9}.contains(goal['resetInterval'])) {
+          throw FormatException('Invalid daily prerequisite for $id');
+        }
       default:
         final key = entry.key.split('@');
         if (!_events.contains(key.first) ||
@@ -291,6 +299,26 @@ void _validateStep(Map<String, dynamic> step, int id) {
             value.any((name) => name is! String || name.trim().isEmpty) ||
             value.toSet().length != value.length) {
           throw FormatException('Invalid expedition names for $id');
+        }
+      case 'fleetId':
+        if (!_ids(value) || (value as List).any((id) => (id as int) > 4)) {
+          throw FormatException('Invalid fleet ID for $id');
+        }
+      case 'leadingShipIds':
+        if (!_ids(value) || (value as List).length != 2) {
+          throw FormatException('Invalid leading ship IDs for $id');
+        }
+      case 'distinctShipId':
+        if (value is! List ||
+            value.length != 2 ||
+            !_ids(value[0]) ||
+            !_positive(value[1]) ||
+            (value[1] as int) > (value[0] as List).length) {
+          throw FormatException('Invalid distinct ship group for $id');
+        }
+      case 'minRank':
+        if (!const {'SS', 'S', 'A', 'B', 'C', 'D', 'E'}.contains(value)) {
+          throw FormatException('Invalid minimum battle rank for $id');
         }
       default:
         if (_integerArrays.contains(entry.key)) {

@@ -18,11 +18,13 @@ class HdPortraitGrid extends StatelessWidget {
     required this.editing,
     required this.onEditingChanged,
     required this.cardBuilder,
+    this.excludedIds = const {},
   });
   final LayoutSettingsController controller;
   final bool editing;
   final ValueChanged<bool> onEditingChanged;
   final Widget Function(String) cardBuilder;
+  final Set<String> excludedIds;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -31,7 +33,9 @@ class HdPortraitGrid extends StatelessWidget {
       final flat = controller.uiDisplaySize.isMinimal;
       final settings = controller.hdSettings;
       final modules = settings.portrait.where(
-        (e) => editing || !settings.portraitHidden.contains(e.id),
+        (e) =>
+            !excludedIds.contains(e.id) &&
+            (editing || !settings.portraitHidden.contains(e.id)),
       );
       final items = modules.toList();
       Widget buildItem(HdBottomModule item) {

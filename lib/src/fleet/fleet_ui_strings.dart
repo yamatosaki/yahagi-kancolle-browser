@@ -90,6 +90,12 @@ abstract final class FleetUiKeys {
     },
     'pre_sortie': <String, String>{},
     'sortie_experience': <String, String>{},
+    'morale_brief': {
+      'portrait': '舰娘头像',
+      'fleet': '舰队名字',
+      'minimum-condition': '最低疲劳',
+      'recovery-countdown': '恢复倒计时',
+    },
   };
 
   static const moduleDisplayTitles = <String, String>{
@@ -101,6 +107,7 @@ abstract final class FleetUiKeys {
     'battle': '战斗简报显示内容',
     'pre_sortie': '出击准备显示内容',
     'sortie_experience': '出击经验显示内容',
+    'morale_brief': '士气简报显示内容',
   };
 }
 
@@ -196,6 +203,13 @@ String fleetText(BuildContext context, String source) {
       "出撃経験値の表示内容",
       "출격 경험치 표시 항목",
       "Sortie EXP display",
+    ),
+    "士气简报显示内容": (
+      "士气简报显示内容",
+      "士氣簡報顯示內容",
+      "士気概要の表示内容",
+      "사기 요약 표시 내용",
+      "Morale briefing display",
     ),
     "胶囊外观": ("胶囊外观", "膠囊外觀", "カプセルの外観", "캡슐 모양", "Capsule appearance"),
     "胶囊外观设置": (

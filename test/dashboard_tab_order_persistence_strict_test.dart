@@ -9,6 +9,76 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
   test(
+    'new and reset dashboards place morale immediately after sortie experience',
+    () async {
+      final controller = await _load();
+      final order = controller.dashboardCardOrder;
+      expect(order[order.indexOf('sortie_experience') + 1], 'morale_brief');
+      await controller.setDashboardCardOrder(order.reversed.toList());
+      await controller.resetDashboardCardOrder();
+      expect(controller.dashboardCardOrder, order);
+      expect((await _load()).dashboardCardOrder, order);
+    },
+  );
+
+  test(
+    'legacy custom order gains morale without moving existing cards',
+    () async {
+      const order = [
+        'land_base',
+        'quests',
+        'fleet',
+        'battle',
+        'repair',
+        'expedition',
+        'sortie_experience',
+        'construction',
+        'pre_sortie',
+      ];
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'layout_dashboard_card_order': order,
+      });
+
+      final controller = await _load();
+      final updated = controller.dashboardCardOrder;
+      expect(updated[updated.indexOf('sortie_experience') + 1], 'morale_brief');
+      expect(updated.where((id) => id != 'morale_brief'), order);
+    },
+  );
+
+  test('current dashboard adds morale to an older in-memory order', () async {
+    final store = _LegacyDashboardOrderStore();
+    final controller = await _load(store);
+    final legacy = await store.loadDashboardCardOrder();
+
+    final updated = controller.dashboardCardOrder;
+    expect(updated[updated.indexOf('sortie_experience') + 1], 'morale_brief');
+    expect(updated.where((id) => id != 'morale_brief'), legacy);
+  });
+
+  test(
+    'new morale briefing starts collapsed and saves an explicit open',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'layout_dashboard_card_collapsed': ['fleet'],
+      });
+      final controller = await _load();
+      expect(controller.dashboardCardCollapsed, ['fleet', 'morale_brief']);
+
+      await controller.toggleDashboardCardCollapsed('morale_brief');
+      expect(controller.dashboardCardCollapsed, ['fleet']);
+      final reopened = await _load();
+      expect(reopened.dashboardCardCollapsed, ['fleet']);
+
+      await reopened.toggleDashboardCardCollapsed('morale_brief');
+      final collapsedAgain = await _load();
+      expect(collapsedAgain.dashboardCardCollapsed, ['fleet', 'morale_brief']);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('layout_dashboard_card_collapsed'), ['fleet']);
+    },
+  );
+
+  test(
     'repeated tab reordering survives reload without changing customization or HD layout',
     () async {
       final controller = await _load();
@@ -23,9 +93,22 @@ void main() {
 
       const orders = [
         [
+          'battle',
+          'fleet',
+          'morale_brief',
+          'land_base',
+          'expedition',
+          'repair',
+          'construction',
+          'quests',
+          'pre_sortie',
+          'sortie_experience',
+        ],
+        [
           'construction',
           'battle',
           'fleet',
+          'morale_brief',
           'land_base',
           'expedition',
           'repair',
@@ -40,12 +123,14 @@ void main() {
           'sortie_experience',
           'fleet',
           'land_base',
+          'morale_brief',
           'expedition',
           'repair',
           'quests',
         ],
         [
           'sortie_experience',
+          'morale_brief',
           'pre_sortie',
           'construction',
           'battle',
@@ -69,7 +154,7 @@ void main() {
         expect(restored.dashboardCardOrder, order);
         expect(restored.dashboardDisplayMode, DashboardDisplayMode.tabs);
         expect(restored.dashboardCardHidden, ['repair']);
-        expect(restored.dashboardCardCollapsed, ['fleet']);
+        expect(restored.dashboardCardCollapsed, ['fleet', 'morale_brief']);
         expect(restored.moduleShowLogo('quests'), isFalse);
         expect(restored.moduleShowName('battle'), isFalse);
         expect(restored.hdSettings.encode(), hdLayout);
@@ -126,6 +211,7 @@ void main() {
         'construction',
         'pre_sortie',
         'sortie_experience',
+        'morale_brief',
       ]);
       expect(restored.dashboardDisplayMode, DashboardDisplayMode.tabs);
       await restored.setDashboardCardOrder(restored.dashboardCardOrder);
@@ -141,10 +227,18 @@ void main() {
   );
 }
 
-Future<LayoutSettingsController> _load() async {
+Future<LayoutSettingsController> _load([LayoutSettingsStore? store]) async {
   final controller = await LayoutSettingsController.load(
-    SharedPreferencesLayoutSettingsStore(),
+    store ?? SharedPreferencesLayoutSettingsStore(),
   );
   addTearDown(controller.dispose);
   return controller;
+}
+
+class _LegacyDashboardOrderStore extends SharedPreferencesLayoutSettingsStore {
+  @override
+  Future<List<String>> loadDashboardCardOrder() async => [
+    for (final id in LayoutSettingsStore.defaultDashboardCardOrder)
+      if (id != LayoutSettingsStore.moraleBriefCardId) id,
+  ];
 }

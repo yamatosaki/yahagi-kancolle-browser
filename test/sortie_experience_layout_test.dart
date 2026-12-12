@@ -41,8 +41,16 @@ void main() {
         expect(order.where((id) => id == _experience), hasLength(1));
         expect(order.indexOf(_experience), order.indexOf(_checks) + 1);
       }
-      expect(normal.where((id) => id != _experience), legacyOrder);
-      expect(hd.orderedModules.where((id) => id != _experience), legacyOrder);
+      for (final order in [normal, hd.orderedModules]) {
+        expect(
+          order.where(
+            (id) =>
+                id != _experience &&
+                id != LayoutSettingsStore.moraleBriefCardId,
+          ),
+          legacyOrder,
+        );
+      }
     },
   );
 

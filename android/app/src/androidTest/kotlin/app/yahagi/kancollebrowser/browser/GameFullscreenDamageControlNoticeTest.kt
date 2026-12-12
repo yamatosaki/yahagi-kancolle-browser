@@ -175,6 +175,26 @@ class GameFullscreenDamageControlNoticeTest {
         }
     }
 
+    @Test fun longGroupedMessagesKeepAnIndividualLineForBothQuestsAndOtherCategories() {
+        activate()
+        onMain {
+            val rows = listOf(
+                "削甲" + "削甲通知".repeat(50),
+                "任务" + "任务通知".repeat(50),
+                "确认" + "待确认任务".repeat(50),
+                "士气" + "士气通知".repeat(50),
+            )
+            assertNull(call("questNotice", mapOf("message" to rows.joinToString("\n"), "rows" to rows)))
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            val view = requireNotNull(noticeView())
+            assertEquals(4, view.layout.lineCount)
+            assertEquals(listOf("削甲", "任务", "确认", "士气"), view.text.lines().map { it.take(2) })
+            assertTrue(view.text.lines().all { it.endsWith("…") })
+        }
+    }
+
     private fun activate() {
         onMain { update() }
         instrumentation.waitForIdleSync()
