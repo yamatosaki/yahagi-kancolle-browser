@@ -1146,7 +1146,8 @@ class GameStateReducer {
     final dock = state.repairDocks
         .where((candidate) => candidate.id == dockId)
         .firstOrNull;
-    if (dock == null) {
+    // An already cleared dock cannot consume a second bucket on replay.
+    if (dock == null || (dock.state == 0 && dock.shipId == 0)) {
       return state.copyWith(serverOrigin: origin, updatedAt: event.capturedAt);
     }
     final ships = Map<int, OwnedShip>.of(state.ships);
@@ -1240,6 +1241,13 @@ class GameStateReducer {
     String origin,
   ) {
     final dockId = _asInt(event.requestParams['api_kdock_id']);
+    final dock = state.constructionDocks
+        .where((candidate) => candidate.id == dockId)
+        .firstOrNull;
+    // Only an explicit completion is conclusive. A timer can be stale.
+    if (dock?.state == 3) {
+      return state.copyWith(serverOrigin: origin, updatedAt: event.capturedAt);
+    }
     final docks = <ConstructionDock>[
       for (final dock in state.constructionDocks)
         if (dock.id == dockId)
@@ -1258,9 +1266,6 @@ class GameStateReducer {
         else
           dock,
     ];
-    final dock = state.constructionDocks
-        .where((candidate) => candidate.id == dockId)
-        .firstOrNull;
     final bucketCost = dock?.isLargeConstruction == true ? 10 : 1;
     return state.copyWith(
       constructionDocks: docks,
@@ -2195,7 +2200,9 @@ class GameStateReducer {
           ? _strictInt(mission.first)
           : null;
       if (status == null || status < 0) {
-        throw const GameApiParseException('Port fleet has no valid expedition status');
+        throw const GameApiParseException(
+          'Port fleet has no valid expedition status',
+        );
       }
       // Dropping a known crew would incorrectly unblock those ships. An
       // empty crew without a prior roster cannot unblock any known members.
@@ -2203,12 +2210,16 @@ class GameStateReducer {
           (previous[id]?.shipIds.any((ship) => ship > 0) ?? false)) {
         final ships = row['api_ship'];
         if (ships is! List || !ships.any((id) => (_strictInt(id) ?? 0) > 0)) {
-          throw const GameApiParseException('Port expedition fleet has no crew');
+          throw const GameApiParseException(
+            'Port expedition fleet has no crew',
+          );
         }
       }
     }
     if (onExpedition.isNotEmpty) {
-      throw const GameApiParseException('Port response omits an active expedition fleet');
+      throw const GameApiParseException(
+        'Port response omits an active expedition fleet',
+      );
     }
   }
 
