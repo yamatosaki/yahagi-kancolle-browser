@@ -203,6 +203,18 @@ class GameResourceDownloadCoordinator(
         isCurrent: () -> Boolean,
     ): Boolean {
         if (disposed.get() || !isCurrent()) return false
+        // An integrity check may have completed after preparation. Recheck
+        // only known failures which metadata would otherwise mark healthy.
+        val pendingChecks = linkedSetOf<String>()
+        val rechecks = mutableMapOf<String, GameResourceInspectionState>()
+        if (prepared.profile == profile && checksumRequiredUrls.isNotEmpty()) {
+            prepared.urls.filterTo(pendingChecks) { it in checksumRequiredUrls }
+            for (url in pendingChecks) {
+                if (url in prepared.validByteLengths) {
+                    rechecks[url] = engine.inspect(url, prepared.expectedByteLengths[url]).state
+                }
+            }
+        }
         val hadManifest = manifestFile.isFile
         installPreparedManifest(prepared.temporaryFile)
         if (disposed.get() || !isCurrent()) {
@@ -222,11 +234,20 @@ class GameResourceDownloadCoordinator(
             userPaused = false
         }
         validByteLengths = LinkedHashMap(prepared.validByteLengths)
-        checksumRequiredUrls = linkedSetOf()
-        cachedBytesSnapshot = validByteLengths.values.sum()
+        checksumRequiredUrls = pendingChecks
         missingCount = prepared.missingCount
         damagedCount = prepared.damagedCount
         outdatedCount = prepared.outdatedCount
+        for ((url, result) in rechecks) {
+            if (result != GameResourceInspectionState.VALID) validByteLengths.remove(url)
+            when (result) {
+                GameResourceInspectionState.VALID -> checksumRequiredUrls.remove(url)
+                GameResourceInspectionState.DAMAGED -> damagedCount++
+                GameResourceInspectionState.MISSING -> missingCount++
+                GameResourceInspectionState.OUTDATED -> outdatedCount++
+            }
+        }
+        cachedBytesSnapshot = validByteLengths.values.sum()
         state = if (userPaused) {
             GameResourceDownloadState.PAUSED
         } else if (missingCount == 0 && damagedCount == 0 && outdatedCount == 0 && urls.isNotEmpty()) {
