@@ -1098,6 +1098,111 @@ void main() {
     },
   );
 
+  for (final change in ['switch account', 'hide toolbox']) {
+    testWidgets('saved export stops during encoding on $change', (tester) async {
+      final store = _MemoryStore();
+      final port = _Port();
+      final encoding = Completer<Uint8List>();
+      var started = false;
+      store.records.add(
+        CompositionRecord(
+          id: 'saved',
+          createdAt: DateTime.utc(2026, 9, 26),
+          note: '',
+          fleetForm: '通常',
+          targetMap: '',
+          fleetIds: const [],
+          landBaseCount: 0,
+          snapshotJson: serializeCompositionSnapshot(
+            const GameState(memberId: 7),
+            fleetIds: {},
+            landBaseAreaId: null,
+            landBaseIds: {},
+          ),
+        ),
+      );
+      Widget page(int memberId, {bool visible = true}) => MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: TopNoticeHost(
+          child: Scaffold(
+            body: CompositionImagePage(
+              state: GameState(memberId: memberId),
+              visible: visible,
+              recordStore: store,
+              port: port,
+              capturePng: (_) {
+                started = true;
+                return encoding.future;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(page(7));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('composition-export-record')));
+      await tester.pump();
+      expect(started, isTrue);
+      if (change == 'switch account') {
+        store.records.clear();
+        await tester.pumpWidget(page(8));
+      } else {
+        await tester.pumpWidget(page(7, visible: false));
+      }
+      encoding.complete(Uint8List.fromList([9, 8, 7]));
+      await tester.pumpAndSettle();
+      expect(port.bytes, isNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('corrupt snapshot reports an error without exporting stale PNG', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    store.records.add(
+      CompositionRecord(
+        id: 'corrupt',
+        createdAt: DateTime.utc(2026, 9, 26),
+        note: '',
+        fleetForm: '通常',
+        targetMap: '',
+        fleetIds: const [],
+        landBaseCount: 0,
+        snapshotJson: '{',
+      ),
+    );
+    store.images['corrupt'] = Uint8List.fromList([1, 2, 3]);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: TopNoticeHost(
+          child: Scaffold(
+            body: CompositionImagePage(
+              state: const GameState(memberId: 7),
+              recordStore: store,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byKey(const Key('composition-record-retry')), findsOneWidget);
+    expect(find.byKey(const Key('composition-saved-preview')), findsNothing);
+    final export = find.byKey(const Key('composition-export-record'));
+    expect(tester.widget<OutlinedButton>(export).onPressed, isNull);
+    store.records.clear();
+    await tester.tap(find.byKey(const Key('composition-record-retry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('composition-record-corrupt')), findsNothing);
+  });
+
   testWidgets('restored data-only composition exports a freshly rendered PNG', (
     tester,
   ) async {

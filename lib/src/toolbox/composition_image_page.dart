@@ -630,6 +630,15 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
   Widget build(BuildContext context) {
     if (!widget.visible) return const SizedBox.shrink();
     final strings = CompositionImageStrings.of(context);
+    final matches = _showSaved
+        ? _matchingRecords(_records, strings)
+        : const <CompositionRecord>[];
+    final selectedRecord = matches
+        .where((record) => record.id == _selectedRecordId)
+        .firstOrNull;
+    final snapshot = selectedRecord == null
+        ? null
+        : _recordSnapshot(selectedRecord);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -643,9 +652,6 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
                 final phonePortrait =
                     compact &&
                     MediaQuery.orientationOf(context) == Orientation.portrait;
-                final selectedRecord = _records
-                    .where((record) => record.id == _selectedRecordId)
-                    .firstOrNull;
                 return Row(
                   children: [
                     Expanded(
@@ -727,8 +733,7 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
                           key: const Key('composition-export-record'),
                           onPressed:
                               selectedRecord == null ||
-                                  (_selectedPng == null &&
-                                      selectedRecord.snapshotJson == null)
+                                  (_selectedPng == null && snapshot == null)
                               ? null
                               : () => _exportRecord(selectedRecord, strings),
                           style: OutlinedButton.styleFrom(
@@ -783,7 +788,7 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
         Divider(height: 1, color: appColor(context, Color(0xff315064))),
         Expanded(
           child: _showSaved
-              ? _library(strings)
+              ? _library(strings, matches, selectedRecord, snapshot)
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final controls = _controls(strings);
@@ -918,11 +923,12 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
     ),
   );
 
-  Widget _library(CompositionImageStrings strings) {
-    final matches = _matchingRecords(_records, strings);
-    final selected = matches
-        .where((record) => record.id == _selectedRecordId)
-        .firstOrNull;
+  Widget _library(
+    CompositionImageStrings strings,
+    List<CompositionRecord> matches,
+    CompositionRecord? selected,
+    GameState? snapshot,
+  ) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = _usesWideCompositionLayout(
@@ -985,7 +991,7 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
         );
         final detail = selected == null
             ? _emptyLibrary(strings.selectRecord, '')
-            : _recordDetail(selected);
+            : _recordDetail(selected, snapshot);
         if (phonePortrait) {
           return Padding(
             padding: const EdgeInsets.all(10),
@@ -1364,8 +1370,7 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
     );
   }
 
-  Widget _recordDetail(CompositionRecord record) {
-    final snapshot = _recordSnapshot(record);
+  Widget _recordDetail(CompositionRecord record, GameState? snapshot) {
     return Container(
       key: const Key('composition-record-detail'),
       padding: const EdgeInsets.all(10),
@@ -1404,6 +1409,13 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
                 ),
               ),
             )
+          else if (record.snapshotJson != null)
+            // An older PNG with the same ID may have survived a restore.
+            _emptyLibrary(
+              CompositionImageStrings.of(context).recordLoadFailed,
+              '',
+              onRetry: () => _loadRecords(selectId: record.id),
+            )
           else if (_selectedPng != null)
             _legacyRecordTable(_selectedPng!)
           else if (_selectedPngError)
@@ -1428,20 +1440,27 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
     CompositionRecord record,
     CompositionImageStrings strings,
   ) async {
+    final generation = _generation;
+    bool stillSelected() =>
+        generation == _generation &&
+        _showSaved &&
+        _selectedRecordId == record.id &&
+        _records.contains(record);
+
     try {
       Uint8List? png = record.snapshotJson == null ? _selectedPng : null;
       if (record.snapshotJson != null) {
         await WidgetsBinding.instance.endOfFrame;
-        if (!mounted || _selectedRecordId != record.id) return;
+        if (!mounted || !stillSelected()) return;
         final boundary = _savedImageKey.currentContext?.findRenderObject();
         if (boundary is! RenderRepaintBoundary) {
           throw StateError('Composition image is unavailable');
         }
         png = await widget.capturePng(boundary);
       }
-      if (png == null) return;
+      if (!mounted || png == null || !stillSelected()) return;
       await widget.port.savePng(png);
-      if (mounted) {
+      if (mounted && stillSelected()) {
         TopNotice.show(
           context,
           message: strings.saved,
@@ -1449,7 +1468,7 @@ class _CompositionImagePageState extends State<CompositionImagePage> {
         );
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && stillSelected()) {
         TopNotice.show(
           context,
           message: strings.saveFailed,
