@@ -697,6 +697,11 @@ final class _PoiBattleSimulator {
       ..._friendEscort,
     ]);
     final enemy = _status(<BattleShipSnapshot>[..._enemyMain, ..._enemyEscort]);
+    // A raid is scored from our damage alone. Other grades need observed
+    // ships on both sides, not just placeholder HP for hidden enemies.
+    if (ours.count == 0 || (!_airRaid && enemy.count == 0)) {
+      return BattleRank.unknown;
+    }
     if (_airRaid) {
       final rate = ours.total == 0 ? 0 : ours.lost * 100 / ours.total;
       if (rate <= 0) return BattleRank.ss;

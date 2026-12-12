@@ -1149,6 +1149,70 @@ void main() {
     ]);
     expect(third.friendMain.single.currentHp, 0);
   });
+
+  group('POI rank needs observable fleets', () {
+    const normal = '/kcsapi/api_req_sortie/battle';
+    const raid = '/kcsapi/api_req_sortie/ld_airbattle';
+    final one = poiShip(side: BattleSide.friend, position: 0, hp: 30);
+    final hidden = poiShip(
+      side: BattleSide.enemy,
+      position: 0,
+      hp: 1,
+      hpUnknown: true,
+    );
+
+    for (final path in [normal, raid]) {
+      test('no friend fleet cannot establish a grade on $path', () {
+        final result = PoiBattlePredictionEngine(
+          friendMain: [],
+          enemyMain: [poiShip(side: BattleSide.enemy, position: 0, hp: 30)],
+        ).append(path: path, data: const {});
+        expect(result.rank, BattleRank.unknown);
+      });
+    }
+
+    test('no enemies in a regular battle is not a defeat', () {
+      final result = PoiBattlePredictionEngine(
+        friendMain: [one],
+        enemyMain: [],
+      ).append(path: normal, data: const {});
+      expect(result.rank, BattleRank.unknown);
+    });
+
+    test('hidden HP alone cannot establish a regular grade', () {
+      final result = PoiBattlePredictionEngine(
+        friendMain: [one],
+        enemyMain: [hidden],
+      ).append(path: normal, data: const {});
+      expect(result.rank, BattleRank.unknown);
+      expect(result.enemyMain.single.hpUnknown, isTrue);
+      expect(result.friendMain.single.currentHp, 30);
+    });
+
+    test('known escort HP still allows a regular grade', () {
+      final result = PoiBattlePredictionEngine(
+        friendMain: [one],
+        enemyMain: [hidden],
+        enemyEscort: [
+          poiShip(
+            side: BattleSide.enemy,
+            fleetRole: BattleFleetRole.escort,
+            position: 0,
+            hp: 30,
+          ),
+        ],
+      ).append(path: normal, data: const {});
+      expect(result.rank, BattleRank.d);
+    });
+
+    test('air raid grading only needs the friendly damage ratio', () {
+      final result = PoiBattlePredictionEngine(
+        friendMain: [one],
+        enemyMain: [hidden],
+      ).append(path: raid, data: const {});
+      expect(result.rank, BattleRank.ss);
+    });
+  });
 }
 
 Map<String, Object?> _enemyNightDamage(num damage) => <String, Object?>{
