@@ -13,16 +13,12 @@ Document fixtureDoc(String name) => html_parser.parse(
 );
 
 void main() {
-  // Captured third-party/game master fixtures are intentionally local-only.
-  if (!(File('test/akashi_bonus/fixtures/detail_w266.html').existsSync())) {
-    test(
-      'requires local source fixtures',
-      () {},
-      skip:
-          'Add the local Akashi/game master fixtures to run this integration suite.',
-    );
-    return;
-  }
+  // Captured pages are local-only. Inline and bundled examples run offline.
+  String? missingFixture(String name) =>
+      File('test/akashi_bonus/fixtures/$name').existsSync()
+      ? null
+      : 'Missing local Akashi fixture $name';
+  final skipW266 = missingFixture('detail_w266.html');
   group('parseDetailDocument', () {
     test('parses w266 identity, base stats, fits and tipbody', () {
       final r = parseDetailDocument(fixtureDoc('detail_w266.html'), 266);
@@ -44,7 +40,7 @@ void main() {
       final g1 = r.tipGroups.firstWhere((g) => g.label == '陽炎型改二');
       expect(g1.shipNames, containsAll(['雪風改二', '陽炎改二', '天津風改二']));
       expect(g1.shipNames, hasLength(8));
-    });
+    }, skip: skipW266);
 
     test('fit 1 has base block, synergy block and target', () {
       final r = parseDetailDocument(fixtureDoc('detail_w266.html'), 266);
@@ -61,7 +57,7 @@ void main() {
       expect(syn.isSynergy, isTrue);
       expect(syn.icons.single.title, '水上電探');
       expect(syn.statBonuses.map((b) => b.rawText), ['火力+2', '雷装+3', '回避+1']);
-    });
+    }, skip: skipW266);
 
     test('w330 style: spans without sm1 class, no synergy', () {
       final html =
@@ -160,7 +156,7 @@ void main() {
         () => parseDetailDocument(fixtureDoc('malformed_fit.html'), 306),
         throwsA(isA<DetailParseException>()),
       );
-    });
+    }, skip: missingFixture('malformed_fit.html'));
 
     test('no bonus contents yields empty fits (no_bonus)', () {
       final r = parseDetailDocument(

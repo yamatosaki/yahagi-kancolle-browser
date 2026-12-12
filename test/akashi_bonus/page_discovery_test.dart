@@ -8,23 +8,15 @@ import 'package:html/parser.dart' as html_parser;
 import '../../tool/akashi_bonus/lib/page_discovery.dart';
 
 void main() {
-  // Captured third-party/game master fixtures are intentionally local-only.
-  if (!(File(
+  final homepage = File(
     'test/akashi_bonus/fixtures/homepage_equipment_fragment.html',
-  ).existsSync())) {
-    test(
-      'requires local source fixtures',
-      () {},
-      skip:
-          'Add the local Akashi/game master fixtures to run this integration suite.',
-    );
-    return;
-  }
+  );
+  final skipHomepage = homepage.existsSync()
+      ? null
+      : 'Missing local Akashi fixture ${homepage.path}';
   group('discoverWeapons', () {
     test('discovers w266 from the real homepage fragment', () {
-      final html = File(
-        'test/akashi_bonus/fixtures/homepage_equipment_fragment.html',
-      ).readAsStringSync();
+      final html = homepage.readAsStringSync();
       final doc = html_parser.parse(html);
       final result = discoverWeapons(doc.body!);
       expect(result.problems, isEmpty);
@@ -33,7 +25,7 @@ void main() {
       expect(w.equipmentId, 266);
       expect(w.name, '12.7cm連装砲C型改二');
       expect(w.detailUrl, 'https://akashi-list.me/detail/w266.html');
-    });
+    }, skip: skipHomepage);
 
     test('multiple weapons come out numerically sorted', () {
       final doc = html_parser.parse(

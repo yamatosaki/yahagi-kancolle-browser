@@ -10,23 +10,15 @@ import '../../tool/akashi_bonus/lib/name_resolver.dart';
 import '../../tool/akashi_bonus/lib/reference_calculator.dart';
 
 void main() {
-  // Captured third-party/game master fixtures are intentionally local-only.
-  if (!(File('test/akashi_bonus/fixtures/master_266.json').existsSync())) {
-    test(
-      'requires local source fixtures',
-      () {},
-      skip:
-          'Add the local Akashi/game master fixtures to run this integration suite.',
-    );
-    return;
-  }
-  final master = MasterData.fromJsonFile(
-    'test/akashi_bonus/fixtures/master_266.json',
+  // Synthetic improvement rules do not need the local game master.
+  const masterPath = 'test/akashi_bonus/fixtures/master_266.json';
+  final skipMaster = File(masterPath).existsSync()
+      ? null
+      : 'Missing local game master fixture $masterPath';
+  late final calc = ReferenceCalculator(
+    DatasetReader.read('assets/data/equipment_fit_bonuses.json').$1,
+    master: MasterData.fromJsonFile(masterPath),
   );
-  final (rules, _) = DatasetReader.read(
-    'assets/data/equipment_fit_bonuses.json',
-  );
-  final calc = ReferenceCalculator(rules, master: master);
 
   bool hasRadar(EquipmentPredicate p) => p.lineOfSightGte != null;
   bool noRadar(EquipmentPredicate p) => p.lineOfSightGte == null;
@@ -80,7 +72,7 @@ void main() {
     test('秋雲改二(648): 火力+2', () {
       expect(run(648).bonus.stats, {'firepower': 2});
     });
-  });
+  }, skip: skipMaster);
 
   group('count cases (5)', () {
     test('陽炎改二 x2: 火力+5', () {
@@ -98,7 +90,7 @@ void main() {
     test('天津風改二 x2: 火力+5', () {
       expect(run(951, count: 2).bonus.stats, {'firepower': 5});
     });
-  });
+  }, skip: skipMaster);
 
   group('improvement cases (5, synthetic rules)', () {
     BonusRule impTableRule() => BonusRule(
@@ -226,7 +218,7 @@ void main() {
       final r = run(656, count: 3, radar: true);
       expect(r.bonus.stats, {'firepower': 8, 'torpedo': 3, 'evasion': 4});
     });
-  });
+  }, skip: skipMaster);
 
   group('negative / non-trigger cases (5)', () {
     test('雪風改二 without radar: no synergy', () {
@@ -251,5 +243,5 @@ void main() {
       final r = run(145);
       expect(r.bonus.stats, {'firepower': 1, 'evasion': 1});
     });
-  });
+  }, skip: skipMaster);
 }
