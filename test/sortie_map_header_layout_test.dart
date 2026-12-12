@@ -270,18 +270,7 @@ void main() {
       } finally {
         FlutterError.onError = originalOnError;
       }
-      expect(
-        errors.where((details) {
-          // The card's separate mode-switch header has an existing 4.5 px
-          // Japanese overflow. Keep this test scoped to the cached map while
-          // still failing for every other error or map-header overflow.
-          return !(locale.languageCode == 'ja' &&
-              details.exceptionAsString() ==
-                  'A RenderFlex overflowed by 4.5 pixels on the right.' &&
-              details.toString().contains('dashboard_card.dart'));
-        }),
-        isEmpty,
-      );
+      expect(errors, isEmpty);
     }
 
     await pump(const Locale('en'));

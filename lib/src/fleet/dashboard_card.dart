@@ -165,13 +165,21 @@ class DashboardCard extends StatelessWidget {
                                 ],
                               ),
                             )
-                          else ...[
+                          else if (!collapsed && titleBadge != null) ...[
+                            // With no title, let only the badge give way to
+                            // the controls when enlarged text fills the row.
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: titleBadge!,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ] else
                             const Spacer(),
-                            if (!collapsed && titleBadge != null) ...[
-                              titleBadge!,
-                              const SizedBox(width: 8),
-                            ],
-                          ],
                           if (!collapsed && trailing != null) ...[
                             trailing!,
                             const SizedBox(width: 3),
