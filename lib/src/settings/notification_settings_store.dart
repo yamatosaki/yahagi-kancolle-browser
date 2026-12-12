@@ -215,15 +215,9 @@ class SharedPreferencesNotificationSettingsStore
       showPercent: read<bool>(_keyShowPercent) ?? true,
       showCountdown: read<bool>(_keyShowCountdown) ?? true,
       expedition: read<bool>(_keyExpedition) ?? true,
-      expeditionPreemptSeconds: _sanitizePreempt(
-        read<int>(_keyExpPreempt),
-        60,
-      ),
+      expeditionPreemptSeconds: _sanitizePreempt(read<int>(_keyExpPreempt), 60),
       repair: read<bool>(_keyRepair) ?? true,
-      repairPreemptSeconds: _sanitizePreempt(
-        read<int>(_keyRepairPreempt),
-        0,
-      ),
+      repairPreemptSeconds: _sanitizePreempt(read<int>(_keyRepairPreempt), 0),
       anchorage: read<bool>(_keyAnchorage) ?? true,
       anchorageMode: AnchorageNotificationMode.fromStorage(
         read<String>(_keyAnchorageMode),
@@ -234,10 +228,7 @@ class SharedPreferencesNotificationSettingsStore
         0,
       ),
       morale: read<bool>(_keyMorale) ?? true,
-      moralePreemptSeconds: _sanitizePreempt(
-        read<int>(_keyMoralePreempt),
-        0,
-      ),
+      moralePreemptSeconds: _sanitizePreempt(read<int>(_keyMoralePreempt), 0),
       debuffReminderStyle: DebuffReminderStyle.fromStorage(
         prefs.get(_keyDebuffReminderStyle),
       ),

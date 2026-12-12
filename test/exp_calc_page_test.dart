@@ -207,8 +207,18 @@ void main() {
             },
             ships: {
               if (memberId == 1)
-                1: const OwnedShip(id: 1, masterId: 1, level: 5, experience: 1000),
-              2: const OwnedShip(id: 2, masterId: 2, level: 10, experience: 4500),
+                1: const OwnedShip(
+                  id: 1,
+                  masterId: 1,
+                  level: 5,
+                  experience: 1000,
+                ),
+              2: const OwnedShip(
+                id: 2,
+                masterId: 2,
+                level: 10,
+                experience: 4500,
+              ),
             },
           ),
           store: store,

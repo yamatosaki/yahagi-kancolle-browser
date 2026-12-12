@@ -1099,7 +1099,9 @@ void main() {
   );
 
   for (final change in ['switch account', 'hide toolbox']) {
-    testWidgets('saved export stops during encoding on $change', (tester) async {
+    testWidgets('saved export stops during encoding on $change', (
+      tester,
+    ) async {
       final store = _MemoryStore();
       final port = _Port();
       final encoding = Completer<Uint8List>();
