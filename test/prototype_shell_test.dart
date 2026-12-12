@@ -66,6 +66,7 @@ import 'package:yahagi_kancolle_browser/src/fleet/land_base_summary_card.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/repair_summary_card.dart';
 import 'package:yahagi_kancolle_browser/src/logbook/logbook_page.dart';
 import 'package:yahagi_kancolle_browser/src/prototype_status_controller.dart';
+import 'package:yahagi_kancolle_browser/src/toolbox/morale_lookup_controller.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/toolbox_page.dart';
 import 'package:yahagi_kancolle_browser/src/development/development_repository.dart';
 import 'package:yahagi_kancolle_browser/src/development/equipment_development_page.dart';
@@ -92,6 +93,7 @@ Future<LayoutSettingsController> _pumpMinimalShell(
   Widget? gameSurface,
   _NoopBrowserPort? browserPort,
   GameStateController? gameState,
+  bool withMorale = false,
   GameToolbarController? toolbarController,
   TopNoticeController? headerNoticeController,
   LayoutSettingsStore? layoutStore,
@@ -110,8 +112,27 @@ Future<LayoutSettingsController> _pumpMinimalShell(
   );
   await layout.setUiDisplaySize(uiSize);
   if (localeCode != null) await layout.setLocaleCode(localeCode);
-  final gameStateController = gameState ?? GameStateController();
+  final session = withMorale
+      ? gameState?.accountSession ?? AccountSession()
+      : null;
+  if (session != null && gameState?.accountSession == null) {
+    addTearDown(session.dispose);
+  }
+  final gameStateController =
+      gameState ?? GameStateController(accountSession: session);
   addTearDown(gameStateController.dispose);
+  MoraleLookupController? morale;
+  if (session != null) {
+    morale = MoraleLookupController(
+      accountSession: session,
+      stateProvider: () => gameStateController.state,
+      waitForGameState: () => gameStateController.idle,
+      appliedPath: () => gameStateController.lastUpdatedPath,
+      onRecovery: (_) {},
+      onClearTeam: (_) {},
+    );
+    addTearDown(morale.dispose);
+  }
   await tester.pumpWidget(
     YahagiApp(
       layoutSettingsController: layout,
@@ -138,6 +159,7 @@ Future<LayoutSettingsController> _pumpMinimalShell(
       ),
       gameCaptureController: GameCaptureController(),
       gameStateController: gameStateController,
+      moraleLookupController: morale,
       improvementPlannerController: improvementController,
       senkaController: senkaController,
       battleController: BattleController(
@@ -460,6 +482,7 @@ void main() {
           size: const Size(1200, 800),
           uiSize: uiSize,
           layoutStore: SharedPreferencesLayoutSettingsStore(),
+          withMorale: true,
           gameSurface: _LifecycleProbe(
             key: const Key('strict-hd-tabs-live-game'),
             onDispose: () => disposals++,
@@ -730,12 +753,48 @@ void main() {
   }
 
   testWidgets(
+    'strict briefing omits unavailable modules but keeps their saved positions',
+    (tester) async {
+      final store = _MemoryLayoutSettingsStore();
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        layoutStore: store,
+      );
+      addTearDown(layout.dispose);
+      const order = ['morale_brief', 'fleet', 'sortie_experience', 'battle'];
+      await layout.setDashboardCardOrder(order);
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      await tester.pumpAndSettle();
+      final tabs = find.byKey(const Key('dashboard-tabs'));
+      expect(tester.widget<DashboardTabs>(tabs).tabs.map((tab) => tab.id), [
+        'fleet',
+        'battle',
+      ]);
+      await _longPressBriefingTab(tester, 'fleet');
+      for (final id in ['morale_brief', 'sortie_experience']) {
+        expect(find.byKey(Key('dashboard-visibility-$id')), findsNothing);
+      }
+      await tester.tap(find.byKey(const Key('dashboard-visibility-fleet')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dashboard-edit-done')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<DashboardTabs>(tabs).tabs.single.id, 'battle');
+      expect(layout.dashboardCardOrder, order);
+      expect(await store.loadDashboardCardOrder(), order);
+      expect(await store.loadDashboardCardHidden(), ['fleet']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'strict briefing all hidden restores modules without resetting mode or game',
     (tester) async {
       var disposals = 0;
       final layout = await _pumpMinimalShell(
         tester,
         size: const Size(1200, 700),
+        withMorale: true,
         gameSurface: _LifecycleProbe(
           key: const Key('strict-empty-tabs-game'),
           onDispose: () => disposals++,
