@@ -29,6 +29,109 @@ BattleShipSnapshot poiShip({
 );
 
 void main() {
+  for (final padded in [false, true]) {
+    test('enemy slot count excludes a leading sentinel, padded=$padded', () {
+      final engine = PoiBattlePredictionEngine(
+        friendMain: [poiShip(side: BattleSide.friend, position: 0, hp: 40)],
+        enemyMain: [poiShip(side: BattleSide.enemy, position: 0, hp: 100)],
+        enemyEscort: [
+          for (var i = 0; i < 2; i++)
+            poiShip(
+              side: BattleSide.enemy,
+              position: i,
+              hp: 100,
+              fleetRole: BattleFleetRole.escort,
+            ),
+        ],
+      );
+      final result = engine.append(
+        path: '/kcsapi/api_req_combined_battle/each_battle_water',
+        data: {
+          'api_ship_ke': [-1, 501, if (padded) ...List.filled(5, -1)],
+          'api_ship_ke_combined': [-1, 601, 602],
+          'api_hougeki1': {
+            'api_at_eflag': [0],
+            'api_at_list': [0],
+            'api_df_list': [
+              [padded ? 6 : 1],
+            ],
+            'api_damage': [
+              [17],
+            ],
+            'api_cl_list': [
+              [1],
+            ],
+          },
+        },
+      );
+      expect(result.enemyMain.single.currentHp, 100);
+      expect(result.enemyEscort.map((s) => s.currentHp), [83, 100]);
+      expect(result.issues, isEmpty);
+    });
+  }
+
+  for (final origin in ['shell', 'support', 'friendly night']) {
+    test('enemy escort preserves an empty sixth main slot for $origin', () {
+      final engine = PoiBattlePredictionEngine(
+        friendMain: [poiShip(side: BattleSide.friend, position: 0, hp: 40)],
+        enemyMain: [
+          for (var i = 0; i < 5; i++)
+            poiShip(side: BattleSide.enemy, position: i, hp: 100),
+        ],
+        enemyEscort: [
+          for (var i = 0; i < 2; i++)
+            poiShip(
+              side: BattleSide.enemy,
+              position: i,
+              hp: 100,
+              fleetRole: BattleFleetRole.escort,
+            ),
+        ],
+      );
+      final attack = {
+        'api_at_eflag': [0],
+        'api_at_list': [0],
+        'api_df_list': [
+          [6],
+        ],
+        'api_damage': [
+          [17],
+        ],
+        'api_cl_list': [
+          [1],
+        ],
+      };
+      final day = engine.append(
+        path: '/kcsapi/api_req_combined_battle/each_battle_water',
+        data: {
+          'api_ship_ke': [501, 502, 503, 504, 505, -1],
+          'api_ship_ke_combined': [601, 602, -1, -1, -1, -1],
+          if (origin == 'shell') 'api_hougeki1': attack,
+          if (origin == 'support') ...{
+            'api_support_flag': 2,
+            'api_support_info': {
+              'api_support_hourai': {
+                'api_damage': [0, 0, 0, 0, 0, 0, 17, 0, 0, 0, 0, 0],
+                'api_cl_list': [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+              },
+            },
+          },
+        },
+      );
+      final result = origin == 'friendly night'
+          ? engine.append(
+              path: '/kcsapi/api_req_combined_battle/ec_midnight_battle',
+              data: {
+                'api_friendly_battle': {'api_hougeki': attack},
+              },
+            )
+          : day;
+      expect(result.enemyMain.map((s) => s.currentHp), everyElement(100));
+      expect(result.enemyEscort.map((s) => s.currentHp), [83, 100]);
+      expect(result.issues, isEmpty);
+    });
+  }
+
   test('POI engine independently continues day state into night', () {
     final engine = PoiBattlePredictionEngine(
       friendMain: <BattleShipSnapshot>[

@@ -105,12 +105,22 @@ final class _PoiBattleSimulator {
   String _stage = 'unknown';
   bool _airRaid = false;
   bool _nightOnlyMvp = false;
+  int? _enemyMainSlots;
   final List<int> _nightEscortDamage = List<int>.filled(6, 0);
 
   BattlePrediction simulate({
     required String path,
     required Map<String, Object?> data,
   }) {
+    // Empty trailing slots have no ship snapshot but still precede the
+    // escort in absolute target indices. Night packets may omit the roster.
+    if (_enemyEscort.isNotEmpty && _enemyMainSlots == null) {
+      final ids = data['api_ship_ke'];
+      if (ids is List && ids.isNotEmpty) {
+        final width = ids.length - (_int(ids.first) < 0 ? 1 : 0);
+        if (width > 0 && width <= 6) _enemyMainSlots = width;
+      }
+    }
     _prepareNpcFriend(data['api_friendly_info']);
     _airRaid = _airRaid || _airRaidPaths.contains(path);
     _nightOnlyMvp =
@@ -751,10 +761,18 @@ final class _PoiBattleSimulator {
 
   int _halfSunk(int count) =>
       const <int>[0, 1, 1, 2, 2, 3, 4, 4, 5, 6, 7, 7, 8][count.clamp(0, 12)];
-  int _fleetRange(List<BattleShipSnapshot> fleet) => fleet.fold<int>(
-    identical(fleet, _friendMain) && _friendEscort.isNotEmpty ? 6 : 0,
-    (range, ship) => ship.position >= range ? ship.position + 1 : range,
-  );
+  int _fleetRange(List<BattleShipSnapshot> fleet) {
+    final slots = identical(fleet, _enemyMain)
+        ? _enemyMainSlots ?? 0
+        : identical(fleet, _friendMain) && _friendEscort.isNotEmpty
+        ? 6
+        : 0;
+    return fleet.fold<int>(
+      slots,
+      (range, ship) => ship.position >= range ? ship.position + 1 : range,
+    );
+  }
+
   List<Object?> _list(Object? value) =>
       value is List ? List<Object?>.from(value) : const <Object?>[];
   Map<String, Object?>? _map(Object? value) =>
