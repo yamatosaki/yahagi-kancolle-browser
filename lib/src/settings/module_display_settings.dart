@@ -309,7 +309,9 @@ Future<void> showModuleDisplaySettings(
                               selected: fields.contains(item.key),
                               showCheckmark: false,
                               onSelected: (enabled) {
-                                final next = {...fields};
+                                final next = controller
+                                    .moduleDisplayFields(module)
+                                    .toSet();
                                 enabled
                                     ? next.add(item.key)
                                     : next.remove(item.key);

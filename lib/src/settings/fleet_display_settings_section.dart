@@ -21,9 +21,10 @@ class FleetDisplaySettingsSection extends StatelessWidget {
     animation: controller,
     builder: (context, _) {
       final limit = twoColumns ? 7 : maximumSummaryFields;
-      final visible = twoColumns
+      Set<String> currentFields() => twoColumns
           ? controller.hdFleetDisplayFields
           : controller.fleetDisplayFields;
+      final visible = currentFields();
       void save(Set<String> fields) {
         if (twoColumns) {
           controller.setHdFleetDisplayFields(fields);
@@ -34,10 +35,13 @@ class FleetDisplaySettingsSection extends StatelessWidget {
 
       final count = visible.intersection(summaryFields).length;
       void change(String key, bool enabled) {
-        if (enabled && summaryFields.contains(key) && count >= limit) {
+        // Another choice may have filled the last slot before the next build.
+        final next = currentFields().toSet();
+        if (enabled &&
+            summaryFields.contains(key) &&
+            next.intersection(summaryFields).length >= limit) {
           return;
         }
-        final next = {...visible};
         enabled ? next.add(key) : next.remove(key);
         save(next);
       }
