@@ -523,11 +523,9 @@ final class BattleController extends ChangeNotifier
   }
 
   bool _recoversAfterGap(String path, Map<String, Object?> data) {
-    if (!_hasUntrustedPoiLedger ||
-        _lastBattleCapturedAt != null ||
-        _context.practice) {
-      return false;
-    }
+    if (!_hasUntrustedPoiLedger || _lastBattleCapturedAt != null) return false;
+    // The previous battle can be practice even when the new packet is a
+    // sortie. Only same-opponent continuation requires a prior sortie.
     if (_session?.completed == true && _continuesFromResult(path, data)) {
       return true;
     }
