@@ -52,24 +52,35 @@ class ScreenshotExportInstrumentationTest {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         val activity = activityWithoutLifecycle()
         val bitmap = pattern()
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val existing = mutableSetOf<Long>()
+        context.contentResolver.query(
+            collection, arrayOf(MediaStore.Images.Media._ID),
+            "${MediaStore.Images.Media.OWNER_PACKAGE_NAME} = ?", arrayOf(context.packageName), null,
+        )!!.use { cursor ->
+            while (cursor.moveToNext()) existing.add(cursor.getLong(0))
+        }
         var outputUri: android.net.Uri? = null
         try {
             val result = export(activity, bitmap, ScreenshotOutput.GALLERY)
             result.awaitSuccess()
             val fileName = (result.value as String).substringAfterLast('/')
-            val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             context.contentResolver.query(
                 collection,
                 arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.MIME_TYPE,
-                    MediaStore.Images.Media.IS_PENDING, MediaStore.Images.Media.RELATIVE_PATH),
+                    MediaStore.Images.Media.IS_PENDING, MediaStore.Images.Media.RELATIVE_PATH,
+                    MediaStore.Images.Media.OWNER_PACKAGE_NAME),
                 "${MediaStore.Images.Media.DISPLAY_NAME} = ?", arrayOf(fileName), null,
             )!!.use { cursor ->
                 assertTrue("Saved gallery entry must be visible", cursor.moveToFirst())
-                outputUri = ContentUris.withAppendedId(collection, cursor.getLong(0))
+                assertEquals(context.packageName, cursor.getString(4))
+                val id = cursor.getLong(0)
+                assertFalse("The image must be newly inserted", id in existing)
                 assertEquals("image/png", cursor.getString(1))
                 assertEquals(0, cursor.getInt(2))
                 assertEquals("Pictures/Yahagi", cursor.getString(3).trimEnd('/'))
                 assertFalse("The test filename must identify one output", cursor.moveToNext())
+                outputUri = ContentUris.withAppendedId(collection, id)
             }
             val decoded = context.contentResolver.openInputStream(outputUri!!)!!.use {
                 BitmapFactory.decodeStream(it)
