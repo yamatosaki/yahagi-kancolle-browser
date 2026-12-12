@@ -104,36 +104,46 @@ final class BattleDetailReplayBuilder {
       _role(ship.fleetRole),
       ship.position,
     )!;
-    final owned = ship.ownedShipId == null
+    final owned = ship.side != BattleSide.friend || ship.ownedShipId == null
         ? null
         : gameState.ships[ship.ownedShipId];
     final ownedEquipment = owned == null
         ? const <ShipEquipment>[]
         : gameState.equipmentForShip(owned);
-    final equipment = ownedEquipment.isNotEmpty
-        ? <BattleDetailEquipment>[
-            for (final item in ownedEquipment)
-              BattleDetailEquipment(
-                masterId: item.owned.masterSlotItemId,
-                name: item.master?.name ?? '装备 ${item.owned.masterSlotItemId}',
-                improvement: item.owned.level,
-                proficiency: item.owned.proficiency,
-              ),
-          ]
-        : <BattleDetailEquipment>[
-            for (final id in ship.equipmentMasterIds.where((id) => id > 0))
-              BattleDetailEquipment(
-                masterId: id,
-                name: gameState.masterSlotItems[id]?.name ?? '装备 $id',
-              ),
-          ];
+    final enemy = ship.side == BattleSide.enemy ? ship.details : null;
+    final equipment = <BattleDetailEquipment>[
+      if (enemy?.equipment case final captured?) ...[
+        for (final item in captured)
+          if (item.masterId case final id? when id > 0)
+            BattleDetailEquipment(
+              masterId: id,
+              name:
+                  item.name ?? gameState.masterSlotItems[id]?.name ?? '装备 $id',
+              improvement: item.improvement,
+              proficiency: item.proficiency,
+            ),
+      ] else if (ownedEquipment.isNotEmpty)
+        for (final item in ownedEquipment)
+          BattleDetailEquipment(
+            masterId: item.owned.masterSlotItemId,
+            name: item.master?.name ?? '装备 ${item.owned.masterSlotItemId}',
+            improvement: item.owned.level,
+            proficiency: item.owned.proficiency,
+          )
+      else
+        for (final id in ship.equipmentMasterIds.where((id) => id > 0))
+          BattleDetailEquipment(
+            masterId: id,
+            name: gameState.masterSlotItems[id]?.name ?? '装备 $id',
+          ),
+    ];
     return BattleDetailShip(
       masterId: ship.masterId,
       name: ship.name,
       side: _side(ship.side),
       role: _role(ship.fleetRole),
       position: ship.position,
-      level: owned?.level,
+      level: owned?.level ?? enemy?.level,
       initialHp: ship.initialHp,
       maxHp: ship.maxHp,
       finalHp: replay.hp,
@@ -427,9 +437,12 @@ final class BattleDetailReplayBuilder {
     _ReplayState state,
     _ReplayShip? Function(int) resolve,
   ) {
-    final damage = _list(stage['api_${side}dam']);
     final bombing = _list(stage['api_${side}bak_flag']);
     final torpedo = _list(stage['api_${side}rai_flag']);
+    final damage = _slotDamage(
+      stage['api_${side}dam'],
+      bombing.length > torpedo.length ? bombing.length : torpedo.length,
+    );
     final critical = _list(stage['api_${side}cl_flag']);
     final result = <BattleDetailAttack>[];
     for (var i = 0; i < damage.length; i++) {
@@ -537,8 +550,8 @@ final class BattleDetailReplayBuilder {
     if (flag != 2 && flag != 3) return [];
     final hourai = _map(map['api_support_hourai']);
     if (hourai == null) return [];
-    final damage = _list(hourai['api_damage']);
     final critical = _list(hourai['api_cl_list']);
+    final damage = _slotDamage(hourai['api_damage'], critical.length);
     final result = <BattleDetailAttack>[];
     for (var i = 0; i < damage.length; i++) {
       final kind = _hitKind(_atInt(critical, i));
@@ -627,6 +640,16 @@ final class BattleDetailReplayBuilder {
   List<Object?> _list(Object? value) =>
       value is List ? List<Object?>.from(value) : const <Object?>[];
 
+  List<Object?> _slotDamage(Object? value, int flagCount) {
+    final raw = _list(value);
+    // A legacy sentinel adds one entry. In equally sized arrays a negative
+    // value marks an unused slot, so keep all subsequent indices unchanged.
+    if (flagCount > 0 && raw.length == flagCount + 1 && _int(raw.first) < 0) {
+      return raw.sublist(1);
+    }
+    return raw;
+  }
+
   int _int(Object? value) =>
       value is num ? value.toInt() : int.tryParse('$value') ?? 0;
 
@@ -710,6 +733,12 @@ final class _ReplayState {
       final role = ship.fleetRole == BattleFleetRole.main
           ? BattleDetailFleetRole.main
           : BattleDetailFleetRole.escort;
+      // Standalone POI snapshots have equipment but no owned ship or usage
+      // history. Only those snapshots need POI's first-item display rule.
+      final poiOnly =
+          ship.ownedShipId == null &&
+          ship.usedDamageControlItemIds.isEmpty &&
+          ship.damageControlUsedThisBattle.isEmpty;
       _ships[_key(side, role, ship.position)] = _ReplayShip(
         side: side,
         role: role,
@@ -717,10 +746,12 @@ final class _ReplayState {
         name: ship.name,
         maxHp: ship.maxHp,
         hp: ship.initialHp,
-        damageControl: <int>[
-          for (final id in ship.equipmentMasterIds)
-            if (id == 42 || id == 43) id,
-        ],
+        damageControl: ship.damageControlUsedThisBattle,
+        poiRepairItem: poiOnly
+            ? ship.equipmentMasterIds
+                  .where((id) => id == 42 || id == 43)
+                  .firstOrNull
+            : null,
       );
     }
   }
@@ -746,10 +777,10 @@ final class _ReplayState {
     ship.damageReceived += amount;
     ship.hp = (ship.hp - amount).clamp(0, ship.maxHp);
     if (ship.side != BattleDetailSide.friend || ship.hp > 0) return null;
-    if (ship.damageControl.isEmpty) return null;
-    // Match POI useItem: choose the first repair item on each lethal attack.
-    // This is display replay only; inventory consumption is handled elsewhere.
-    final item = ship.damageControl.first;
+    // Walk this node's activations once, without mutating the live snapshot.
+    final item = ship.damageControl.moveNext()
+        ? ship.damageControl.current
+        : ship.poiRepairItem;
     if (item == 42) {
       ship.hp = ship.maxHp ~/ 5;
       return '应急修理要员';
@@ -776,8 +807,9 @@ final class _ReplayShip {
     required this.name,
     required this.maxHp,
     required this.hp,
-    required this.damageControl,
-  });
+    required List<int> damageControl,
+    this.poiRepairItem,
+  }) : damageControl = damageControl.iterator;
 
   final BattleDetailSide side;
   final BattleDetailFleetRole role;
@@ -787,5 +819,6 @@ final class _ReplayShip {
   int hp;
   int damageDealt = 0;
   int damageReceived = 0;
-  final List<int> damageControl;
+  final Iterator<int> damageControl;
+  final int? poiRepairItem;
 }
