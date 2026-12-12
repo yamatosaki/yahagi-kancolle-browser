@@ -2905,6 +2905,186 @@ abstract class AppLocalizations {
   /// **'已恢复'**
   String get moraleRecovered;
 
+  /// No description provided for @moraleLookupTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'士气速查'**
+  String get moraleLookupTitle;
+
+  /// No description provided for @moraleLookupBriefTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'士气简报'**
+  String get moraleLookupBriefTitle;
+
+  /// No description provided for @moraleLookupTeams.
+  ///
+  /// In zh, this message translates to:
+  /// **'编队'**
+  String get moraleLookupTeams;
+
+  /// No description provided for @moraleLookupPresets.
+  ///
+  /// In zh, this message translates to:
+  /// **'编成记录'**
+  String get moraleLookupPresets;
+
+  /// No description provided for @moraleLookupFleets.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前舰队'**
+  String get moraleLookupFleets;
+
+  /// No description provided for @moraleLookupPresetHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开游戏里的「编成记录」读取名单。'**
+  String get moraleLookupPresetHelp;
+
+  /// No description provided for @moraleLookupNoPresets.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有已保存的编成'**
+  String get moraleLookupNoPresets;
+
+  /// No description provided for @moraleLookupNoTrackedTeams.
+  ///
+  /// In zh, this message translates to:
+  /// **'在士气速查中开启「提醒此队」后显示。'**
+  String get moraleLookupNoTrackedTeams;
+
+  /// No description provided for @moraleLookupAwaitingFleet.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在等待舰队数据'**
+  String get moraleLookupAwaitingFleet;
+
+  /// No description provided for @moraleLookupNoShips.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无舰娘'**
+  String get moraleLookupNoShips;
+
+  /// No description provided for @moraleLookupLowest.
+  ///
+  /// In zh, this message translates to:
+  /// **'最低士气'**
+  String get moraleLookupLowest;
+
+  /// No description provided for @moraleLookupRecovery.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复倒计时'**
+  String get moraleLookupRecovery;
+
+  /// No description provided for @moraleLookupMorale.
+  ///
+  /// In zh, this message translates to:
+  /// **'士气'**
+  String get moraleLookupMorale;
+
+  /// No description provided for @moraleLookupShip.
+  ///
+  /// In zh, this message translates to:
+  /// **'舰娘'**
+  String get moraleLookupShip;
+
+  /// No description provided for @moraleLookupShipType.
+  ///
+  /// In zh, this message translates to:
+  /// **'舰种'**
+  String get moraleLookupShipType;
+
+  /// No description provided for @moraleLookupSortie.
+  ///
+  /// In zh, this message translates to:
+  /// **'出击中'**
+  String get moraleLookupSortie;
+
+  /// No description provided for @moraleLookupExpedition.
+  ///
+  /// In zh, this message translates to:
+  /// **'远征中'**
+  String get moraleLookupExpedition;
+
+  /// No description provided for @moraleLookupPartialSortie.
+  ///
+  /// In zh, this message translates to:
+  /// **'有舰出击'**
+  String get moraleLookupPartialSortie;
+
+  /// No description provided for @moraleLookupPartialExpedition.
+  ///
+  /// In zh, this message translates to:
+  /// **'有舰远征'**
+  String get moraleLookupPartialExpedition;
+
+  /// No description provided for @moraleLookupTrack.
+  ///
+  /// In zh, this message translates to:
+  /// **'提醒此队'**
+  String get moraleLookupTrack;
+
+  /// No description provided for @moraleLookupOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'开'**
+  String get moraleLookupOn;
+
+  /// No description provided for @moraleLookupOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关'**
+  String get moraleLookupOff;
+
+  /// No description provided for @moraleLookupThreshold.
+  ///
+  /// In zh, this message translates to:
+  /// **'提醒阈值'**
+  String get moraleLookupThreshold;
+
+  /// No description provided for @moraleLookupThresholdRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入 0～49 的整数'**
+  String get moraleLookupThresholdRange;
+
+  /// No description provided for @moraleLookupEstimatedRecovery.
+  ///
+  /// In zh, this message translates to:
+  /// **'{teamName} 士气已恢复（预计） · 最低 {minimum}'**
+  String moraleLookupEstimatedRecovery(String teamName, int minimum);
+
+  /// No description provided for @moraleLookupConfirmedRecovery.
+  ///
+  /// In zh, this message translates to:
+  /// **'{teamName} 士气已恢复 · 最低 {minimum}'**
+  String moraleLookupConfirmedRecovery(String teamName, int minimum);
+
+  /// No description provided for @moraleRecoveryNoticeSettingLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'士气查询'**
+  String get moraleRecoveryNoticeSettingLabel;
+
+  /// No description provided for @moraleRecoveryNoticeCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'士气提醒（{count}队）'**
+  String moraleRecoveryNoticeCount(int count);
+
+  /// No description provided for @moraleRecoveryNoticeEstimated.
+  ///
+  /// In zh, this message translates to:
+  /// **'{fleetName} · 最低士气预计已达 {minimumCondition}'**
+  String moraleRecoveryNoticeEstimated(String fleetName, int minimumCondition);
+
+  /// No description provided for @moraleRecoveryNoticeConfirmed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{fleetName} · 最低士气已达 {minimumCondition}'**
+  String moraleRecoveryNoticeConfirmed(String fleetName, int minimumCondition);
+
   /// No description provided for @toggleMoraleMetric.
   ///
   /// In zh, this message translates to:

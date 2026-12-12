@@ -1473,6 +1473,106 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moraleRecovered => '已恢复';
 
   @override
+  String get moraleLookupTitle => '士气速查';
+
+  @override
+  String get moraleLookupBriefTitle => '士气简报';
+
+  @override
+  String get moraleLookupTeams => '编队';
+
+  @override
+  String get moraleLookupPresets => '编成记录';
+
+  @override
+  String get moraleLookupFleets => '当前舰队';
+
+  @override
+  String get moraleLookupPresetHelp => '打开游戏里的「编成记录」读取名单。';
+
+  @override
+  String get moraleLookupNoPresets => '没有已保存的编成';
+
+  @override
+  String get moraleLookupNoTrackedTeams => '在士气速查中开启「提醒此队」后显示。';
+
+  @override
+  String get moraleLookupAwaitingFleet => '正在等待舰队数据';
+
+  @override
+  String get moraleLookupNoShips => '暂无舰娘';
+
+  @override
+  String get moraleLookupLowest => '最低士气';
+
+  @override
+  String get moraleLookupRecovery => '恢复倒计时';
+
+  @override
+  String get moraleLookupMorale => '士气';
+
+  @override
+  String get moraleLookupShip => '舰娘';
+
+  @override
+  String get moraleLookupShipType => '舰种';
+
+  @override
+  String get moraleLookupSortie => '出击中';
+
+  @override
+  String get moraleLookupExpedition => '远征中';
+
+  @override
+  String get moraleLookupPartialSortie => '有舰出击';
+
+  @override
+  String get moraleLookupPartialExpedition => '有舰远征';
+
+  @override
+  String get moraleLookupTrack => '提醒此队';
+
+  @override
+  String get moraleLookupOn => '开';
+
+  @override
+  String get moraleLookupOff => '关';
+
+  @override
+  String get moraleLookupThreshold => '提醒阈值';
+
+  @override
+  String get moraleLookupThresholdRange => '请输入 0～49 的整数';
+
+  @override
+  String moraleLookupEstimatedRecovery(String teamName, int minimum) {
+    return '$teamName 士气已恢复（预计） · 最低 $minimum';
+  }
+
+  @override
+  String moraleLookupConfirmedRecovery(String teamName, int minimum) {
+    return '$teamName 士气已恢复 · 最低 $minimum';
+  }
+
+  @override
+  String get moraleRecoveryNoticeSettingLabel => '士气查询';
+
+  @override
+  String moraleRecoveryNoticeCount(int count) {
+    return '士气提醒（$count队）';
+  }
+
+  @override
+  String moraleRecoveryNoticeEstimated(String fleetName, int minimumCondition) {
+    return '$fleetName · 最低士气预计已达 $minimumCondition';
+  }
+
+  @override
+  String moraleRecoveryNoticeConfirmed(String fleetName, int minimumCondition) {
+    return '$fleetName · 最低士气已达 $minimumCondition';
+  }
+
+  @override
   String get toggleMoraleMetric => '点击切换最低士气与恢复倒计时';
 
   @override
@@ -5925,6 +6025,106 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get moraleRecovered => '已恢復';
+
+  @override
+  String get moraleLookupTitle => '士氣速查';
+
+  @override
+  String get moraleLookupBriefTitle => '士氣簡報';
+
+  @override
+  String get moraleLookupTeams => '編隊';
+
+  @override
+  String get moraleLookupPresets => '編成記錄';
+
+  @override
+  String get moraleLookupFleets => '目前艦隊';
+
+  @override
+  String get moraleLookupPresetHelp => '開啟遊戲內的「編成記錄」讀取名單。';
+
+  @override
+  String get moraleLookupNoPresets => '沒有已儲存的編成';
+
+  @override
+  String get moraleLookupNoTrackedTeams => '在士氣速查中開啟「提醒此隊」後顯示。';
+
+  @override
+  String get moraleLookupAwaitingFleet => '正在等待艦隊資料';
+
+  @override
+  String get moraleLookupNoShips => '暫無艦娘';
+
+  @override
+  String get moraleLookupLowest => '最低士氣';
+
+  @override
+  String get moraleLookupRecovery => '恢復倒數';
+
+  @override
+  String get moraleLookupMorale => '士氣';
+
+  @override
+  String get moraleLookupShip => '艦娘';
+
+  @override
+  String get moraleLookupShipType => '艦種';
+
+  @override
+  String get moraleLookupSortie => '出擊中';
+
+  @override
+  String get moraleLookupExpedition => '遠征中';
+
+  @override
+  String get moraleLookupPartialSortie => '有艦出擊';
+
+  @override
+  String get moraleLookupPartialExpedition => '有艦遠征';
+
+  @override
+  String get moraleLookupTrack => '提醒此隊';
+
+  @override
+  String get moraleLookupOn => '開';
+
+  @override
+  String get moraleLookupOff => '關';
+
+  @override
+  String get moraleLookupThreshold => '提醒門檻';
+
+  @override
+  String get moraleLookupThresholdRange => '請輸入 0～49 的整數';
+
+  @override
+  String moraleLookupEstimatedRecovery(String teamName, int minimum) {
+    return '$teamName 士氣已恢復（預計） · 最低 $minimum';
+  }
+
+  @override
+  String moraleLookupConfirmedRecovery(String teamName, int minimum) {
+    return '$teamName 士氣已恢復 · 最低 $minimum';
+  }
+
+  @override
+  String get moraleRecoveryNoticeSettingLabel => '士氣查詢';
+
+  @override
+  String moraleRecoveryNoticeCount(int count) {
+    return '士氣提醒（$count隊）';
+  }
+
+  @override
+  String moraleRecoveryNoticeEstimated(String fleetName, int minimumCondition) {
+    return '$fleetName · 最低士氣預計已達 $minimumCondition';
+  }
+
+  @override
+  String moraleRecoveryNoticeConfirmed(String fleetName, int minimumCondition) {
+    return '$fleetName · 最低士氣已達 $minimumCondition';
+  }
 
   @override
   String get toggleMoraleMetric => '點擊切換最低士氣與恢復倒數';

@@ -648,7 +648,7 @@ final class MoraleLookupController extends ChangeNotifier
       try {
         await store.setString(key, encoded);
       } catch (_) {
-        debugPrint('士气提醒设置暂未保存');
+        debugPrint('Could not save morale alert settings.');
       }
     });
   }

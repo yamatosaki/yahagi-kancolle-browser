@@ -1501,6 +1501,106 @@ class AppLocalizationsKo extends AppLocalizations {
   String get moraleRecovered => '회복 완료';
 
   @override
+  String get moraleLookupTitle => '사기 확인';
+
+  @override
+  String get moraleLookupBriefTitle => '사기 요약';
+
+  @override
+  String get moraleLookupTeams => '편성';
+
+  @override
+  String get moraleLookupPresets => '편성 기록';
+
+  @override
+  String get moraleLookupFleets => '현재 함대';
+
+  @override
+  String get moraleLookupPresetHelp => '게임의 「편성 기록」을 열면 목록을 불러옵니다.';
+
+  @override
+  String get moraleLookupNoPresets => '저장된 편성이 없습니다';
+
+  @override
+  String get moraleLookupNoTrackedTeams => '사기 확인에서 「이 편성 알림」을 켜면 표시됩니다.';
+
+  @override
+  String get moraleLookupAwaitingFleet => '함대 데이터를 기다리는 중';
+
+  @override
+  String get moraleLookupNoShips => '함선이 없습니다';
+
+  @override
+  String get moraleLookupLowest => '최저 사기';
+
+  @override
+  String get moraleLookupRecovery => '회복까지';
+
+  @override
+  String get moraleLookupMorale => '사기';
+
+  @override
+  String get moraleLookupShip => '함선';
+
+  @override
+  String get moraleLookupShipType => '함종';
+
+  @override
+  String get moraleLookupSortie => '출격 중';
+
+  @override
+  String get moraleLookupExpedition => '원정 중';
+
+  @override
+  String get moraleLookupPartialSortie => '출격함 있음';
+
+  @override
+  String get moraleLookupPartialExpedition => '원정함 있음';
+
+  @override
+  String get moraleLookupTrack => '이 편성 알림';
+
+  @override
+  String get moraleLookupOn => '켬';
+
+  @override
+  String get moraleLookupOff => '끔';
+
+  @override
+  String get moraleLookupThreshold => '알림 기준';
+
+  @override
+  String get moraleLookupThresholdRange => '0~49 사이의 정수를 입력하세요';
+
+  @override
+  String moraleLookupEstimatedRecovery(String teamName, int minimum) {
+    return '$teamName 사기 회복 예상 · 최저 $minimum';
+  }
+
+  @override
+  String moraleLookupConfirmedRecovery(String teamName, int minimum) {
+    return '$teamName 사기 회복 · 최저 $minimum';
+  }
+
+  @override
+  String get moraleRecoveryNoticeSettingLabel => '사기 확인';
+
+  @override
+  String moraleRecoveryNoticeCount(int count) {
+    return '피로 회복 알림 ($count개 편성)';
+  }
+
+  @override
+  String moraleRecoveryNoticeEstimated(String fleetName, int minimumCondition) {
+    return '$fleetName · 최저 컨디션 $minimumCondition 도달 예상';
+  }
+
+  @override
+  String moraleRecoveryNoticeConfirmed(String fleetName, int minimumCondition) {
+    return '$fleetName · 최저 컨디션 $minimumCondition 도달';
+  }
+
+  @override
   String get toggleMoraleMetric => '눌러서 최저 컨디션과 회복까지 남은 시간 전환';
 
   @override

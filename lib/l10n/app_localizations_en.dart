@@ -1554,6 +1554,108 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moraleRecovered => 'Recovered';
 
   @override
+  String get moraleLookupTitle => 'Morale lookup';
+
+  @override
+  String get moraleLookupBriefTitle => 'Morale briefing';
+
+  @override
+  String get moraleLookupTeams => 'Teams';
+
+  @override
+  String get moraleLookupPresets => 'Fleet presets';
+
+  @override
+  String get moraleLookupFleets => 'Current fleets';
+
+  @override
+  String get moraleLookupPresetHelp =>
+      'Open Fleet Presets in the game to load the list.';
+
+  @override
+  String get moraleLookupNoPresets => 'No saved presets';
+
+  @override
+  String get moraleLookupNoTrackedTeams =>
+      'Enable Notify for a team in Morale lookup to show it here.';
+
+  @override
+  String get moraleLookupAwaitingFleet => 'Waiting for fleet data';
+
+  @override
+  String get moraleLookupNoShips => 'No ships';
+
+  @override
+  String get moraleLookupLowest => 'Lowest morale';
+
+  @override
+  String get moraleLookupRecovery => 'Recovery';
+
+  @override
+  String get moraleLookupMorale => 'Morale';
+
+  @override
+  String get moraleLookupShip => 'Ship';
+
+  @override
+  String get moraleLookupShipType => 'Type';
+
+  @override
+  String get moraleLookupSortie => 'On sortie';
+
+  @override
+  String get moraleLookupExpedition => 'Expedition';
+
+  @override
+  String get moraleLookupPartialSortie => 'Ships on sortie';
+
+  @override
+  String get moraleLookupPartialExpedition => 'Ships away';
+
+  @override
+  String get moraleLookupTrack => 'Notify';
+
+  @override
+  String get moraleLookupOn => 'ON';
+
+  @override
+  String get moraleLookupOff => 'OFF';
+
+  @override
+  String get moraleLookupThreshold => 'Threshold';
+
+  @override
+  String get moraleLookupThresholdRange => 'Enter a whole number from 0 to 49';
+
+  @override
+  String moraleLookupEstimatedRecovery(String teamName, int minimum) {
+    return '$teamName morale recovered (estimated) · lowest $minimum';
+  }
+
+  @override
+  String moraleLookupConfirmedRecovery(String teamName, int minimum) {
+    return '$teamName morale recovered · lowest $minimum';
+  }
+
+  @override
+  String get moraleRecoveryNoticeSettingLabel => 'Morale lookup';
+
+  @override
+  String moraleRecoveryNoticeCount(int count) {
+    return 'Morale alerts ($count fleets)';
+  }
+
+  @override
+  String moraleRecoveryNoticeEstimated(String fleetName, int minimumCondition) {
+    return '$fleetName · Estimated minimum morale reached $minimumCondition';
+  }
+
+  @override
+  String moraleRecoveryNoticeConfirmed(String fleetName, int minimumCondition) {
+    return '$fleetName · Minimum morale reached $minimumCondition';
+  }
+
+  @override
   String get toggleMoraleMetric =>
       'Tap to switch between minimum morale and recovery countdown';
 
