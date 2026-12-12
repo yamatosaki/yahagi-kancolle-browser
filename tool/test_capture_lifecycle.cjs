@@ -263,6 +263,48 @@ test('an unreadable init property still delegates to the original fetch', async 
 });
 
 for (const transport of ['xhr', 'fetch']) {
+  for (const Body of [URLSearchParams, FormData]) {
+    test(transport + ' captures ' + Body.name + ' fields as sent', async () => {
+      const {ctx, messages, x} = create();
+      const body = new Body();
+      body.set('api_deck_id', '1');
+      body.set('api_token', 'fixture');
+      body.set('api_starttime', '123');
+      if (Body === FormData) body.set('file', new Blob(['fixture']));
+      if (transport === 'xhr') {
+        x.open('POST', battle);
+        x.send(body);
+        body.set('api_deck_id', '2');
+        x.finish();
+      } else {
+        const pending = ctx.fetch(battle, {method: 'POST', body});
+        body.set('api_deck_id', '2');
+        await pending;
+      }
+      await new Promise(setImmediate);
+      assert.deepEqual(messages.map(m => m.requestParams), [{api_deck_id: '1'}]);
+    });
+  }
+
+  test(transport + ' snapshots a mutable URL at fetch or open', async () => {
+    const {ctx, messages, x} = create();
+    const url = new URL(battle, ctx.location.href);
+    const body = 'api_deck_id=1';
+    if (transport === 'xhr') {
+      x.open('POST', url);
+      url.pathname = '/outside';
+      x.send(body);
+      x.responseURL = '';
+      x.finish();
+    } else {
+      const pending = ctx.fetch(url, {method: 'POST', body});
+      url.pathname = port;
+      await pending;
+    }
+    await new Promise(setImmediate);
+    assert.deepEqual(captures(messages), [[battle, '1']]);
+  });
+
   test(transport + ' parses ordinary URLs only on dispatch and completion, without quest clock reads', async () => {
     const {ctx, messages, x} = create();
     const work = {urls: 0, clock: 0};

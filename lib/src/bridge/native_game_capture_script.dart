@@ -84,12 +84,6 @@ String buildNativeGameCaptureScript() {
         for (const [key, value] of body.entries()) {
           if (!sensitiveKeys.has(key)) output[key] = value;
         }
-      } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
-        for (const [key, value] of body.entries()) {
-          if (!sensitiveKeys.has(key) && typeof value === 'string') {
-            output[key] = value;
-          }
-        }
       }
     } catch (_) {}
     delete output.api_token;
@@ -181,6 +175,10 @@ String buildNativeGameCaptureScript() {
     } catch (_) {}
     return null;
   };
+
+  // Keep strings as-is. Copy mutable fields before dispatch, without reading streams.
+  const snapshotRequestBody = (body) =>
+    typeof body === 'string' ? body : requestBodyParams(body);
 
   const decodeKcsapiEnvelope = (body) => {
     if (typeof body !== 'string') return null;
@@ -328,13 +326,13 @@ String buildNativeGameCaptureScript() {
       let url, method, requestBodyPromise;
       try {
         const isRequest = typeof Request !== 'undefined' && input instanceof Request;
-        url = isRequest ? input.url : input;
+        url = isRequest ? input.url : String(input);
         const path = targetPath(url);
         if (path !== null) {
           method = (init && init.method) || (isRequest ? input.method : 'GET');
           const requestBody = init ? init.body : null;
           requestBodyPromise = requestBody !== null && requestBody !== undefined
-            ? Promise.resolve(requestBody)
+            ? Promise.resolve(snapshotRequestBody(requestBody))
             : isRequest
               ? input.clone().text().catch(() => null)
               : Promise.resolve(null);
@@ -387,7 +385,9 @@ String buildNativeGameCaptureScript() {
       const previous = requests.get(this);
       // A game handler can reopen a completed request before our loadend.
       if (previous && previous.finish && this.readyState === 4) previous.finish();
-      const request = { method, url, finish: null };
+      const request = { method, url: null, finish: null };
+      // open fixes the URL even if the caller changes it before send.
+      try { request.url = String(url); } catch (_) {}
       // OPENED can synchronously dispatch readystatechange and even send.
       requests.set(this, request);
       try {
@@ -411,6 +411,7 @@ String buildNativeGameCaptureScript() {
       if (!request || request.finish) return originalSend.apply(this, arguments);
       const path = targetPath(request.url);
       if (path !== null) {
+        const requestBody = snapshotRequestBody(body);
         const finish = () => {
           if (requests.get(this) !== request || request.finish !== finish) return;
           // The previous request's loadend can follow a reentrant open/send.
@@ -431,7 +432,7 @@ String buildNativeGameCaptureScript() {
               captureResponse({
                 method: request.method,
                 url,
-                requestBody: body,
+                requestBody,
                 responseBody,
                 statusCode: this.status,
                 transport: 'xhr',
