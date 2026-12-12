@@ -81,7 +81,8 @@ class CapturedApiEvent {
     try {
       final decoded = decodedEnvelope ?? jsonDecode(responseBody);
       if (decoded is Map && decoded['api_result'] is num) {
-        return (decoded['api_result'] as num).toInt();
+        final value = decoded['api_result'] as num;
+        if (value.isFinite && value == value.toInt()) return value.toInt();
       }
     } on FormatException {
       return null;
