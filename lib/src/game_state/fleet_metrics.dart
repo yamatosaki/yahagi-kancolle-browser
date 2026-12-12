@@ -81,6 +81,12 @@ class FleetMetrics {
           : math.min(minimumCondition, ship.condition);
 
       var shipPureLineOfSight = ship.lineOfSight.toDouble();
+      // equipmentForShip skips unresolved instance IDs. A missing expansion
+      // item affects scouting as well as any missing regular item below.
+      if (ship.extraSlotId > 0 &&
+          !state.slotItems.containsKey(ship.extraSlotId)) {
+        formula33Known = false;
+      }
       for (final equipped in state.equipmentForShip(ship)) {
         final master = equipped.master;
         if (master == null) {
@@ -119,6 +125,7 @@ class FleetMetrics {
             : state.masterSlotItems[owned.masterSlotItemId];
         if (master == null) {
           airPowerKnown = false;
+          formula33Known = false;
           continue;
         }
         final count = index < ship.onSlot.length ? ship.onSlot[index] : 0;

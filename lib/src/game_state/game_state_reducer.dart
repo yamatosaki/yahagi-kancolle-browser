@@ -912,13 +912,22 @@ class GameStateReducer {
 
   GameState _slotSet(GameState state, CapturedApiEvent event, String origin) {
     final shipId = _asInt(event.requestParams['api_id']);
-    final slotIndex = _asInt(event.requestParams['api_slot_idx'], -1);
+    final slotIndex = _strictInt(event.requestParams['api_slot_idx']) ?? -1;
     final itemId = _asInt(event.requestParams['api_item_id'], -1);
     final ship = state.ships[shipId];
     if (ship == null || slotIndex < 0) {
       return state.copyWith(serverOrigin: origin, updatedAt: event.capturedAt);
     }
 
+    // A partial ship snapshot can omit trailing empty slots. Allow a fill
+    // within the regular slots, but never grow a list to an arbitrary index.
+    if (slotIndex >= ship.slotIds.length) {
+      final count = state.masterForShip(ship)?.slotCount ?? 0;
+      const regularSlots = 5;
+      if (slotIndex >= regularSlots || (count > 0 && slotIndex >= count)) {
+        return state;
+      }
+    }
     final slots = List<int>.of(ship.slotIds);
     while (slots.length <= slotIndex) {
       slots.add(-1);
@@ -1508,10 +1517,15 @@ class GameStateReducer {
     if (questId <= 0) {
       return state;
     }
+    // Re-delivery of a confirmed stop cannot decrement another quest.
+    // For an unseen ID the active count may still cover another list page.
+    final quest = state.quests[questId] ?? state.availableQuests[questId];
+    if (event.path.endsWith('/stop') && quest?.isAccepted == false) {
+      return state;
+    }
     final quests = Map<int, GameQuest>.of(state.quests);
     quests.remove(questId);
     final availableQuests = Map<int, GameQuest>.of(state.availableQuests);
-    final quest = state.quests[questId] ?? availableQuests[questId];
     if (event.path.endsWith('/stop') && quest != null) {
       availableQuests[questId] = quest.withState(1);
     } else {
@@ -2395,10 +2409,10 @@ class GameStateReducer {
     final rank = _asInt(event.requestParams['api_rank']);
     final key = areaId * 100 + mapNo;
     final mapDifficulties = Map<int, int>.of(state.mapDifficulties);
+    // Missing selection details do not cancel a confirmed rank. The full
+    // map-info snapshot can still clear it when the event is reset.
     if (rank > 0) {
       mapDifficulties[key] = rank;
-    } else {
-      mapDifficulties.remove(key);
     }
 
     final rawMapHp = _optionalMap(data['api_maphp']);
@@ -3516,7 +3530,11 @@ class GameStateReducer {
         : 0;
     final fleets = <Fleet>[
       for (final fleet in state.fleets)
-        if (fleet.id == returnedFleetId && fleet.mission.isActive)
+        if (fleet.id == returnedFleetId &&
+            fleet.mission.isActive &&
+            (requestedMissionId <= 0 ||
+                fleet.mission.missionId <= 0 ||
+                fleet.mission.missionId == requestedMissionId))
           Fleet(
             id: fleet.id,
             name: fleet.name,
