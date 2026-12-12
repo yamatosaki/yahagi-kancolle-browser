@@ -428,8 +428,17 @@ final class BattleController extends ChangeNotifier
     }
     if (!_battlePaths.contains(path)) return true;
     final data = event.decodedEnvelope?['api_data'];
+    if (path == '/kcsapi/api_req_practice/battle') {
+      if (session.completed) return true;
+      // Identical response bodies may describe different selected fleets.
+      // The request can be the only source of the practicing deck id.
+      final deck = _positive(
+        data is Map ? data['api_deck_id'] : null,
+        _positive(event.requestParams['api_deck_id'], 0),
+      );
+      if (deck > 0 && deck != _observedPracticeFleetId) return true;
+    }
     if (session.completed) {
-      if (path == '/kcsapi/api_req_practice/battle') return true;
       if (data is! Map<String, Object?> ||
           (!_differentEnemyAfterGap(data) &&
               !_continuesFromResult(path, data))) {
