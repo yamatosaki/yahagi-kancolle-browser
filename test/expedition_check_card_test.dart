@@ -6,6 +6,7 @@ import 'package:yahagi_kancolle_browser/src/account/account_session.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/dashboard_card.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/expedition_summary_card.dart';
 import 'package:yahagi_kancolle_browser/src/expedition/expedition_check_card.dart';
+import 'package:yahagi_kancolle_browser/src/expedition/expedition_check_page.dart';
 import 'package:yahagi_kancolle_browser/src/expedition/expedition_selection_store.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state_controller.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
@@ -23,6 +24,77 @@ void main() {
     AccountSession.shared.selectMember(1001);
     SharedPreferences.setMockInitialValues({});
   });
+
+  for (final page in [false, true]) {
+    final target = page ? 3 : 2;
+    testWidgets('empty fleet $target never borrows another expedition result', (
+      tester,
+    ) async {
+      final controller = GameStateController(
+        initialState: const GameState(
+          hasPortData: true,
+          fleets: [
+            Fleet(id: 1, name: '第一舰队', shipIds: [1, 2]),
+            Fleet(id: 2, name: '第二舰队'),
+            Fleet(id: 3, name: '第三舰队'),
+          ],
+          masterShips: {1: MasterShip(id: 1, name: '舰船', shipTypeId: 2)},
+          ships: {
+            1: OwnedShip(id: 1, masterId: 1, level: 10),
+            2: OwnedShip(id: 2, masterId: 1, level: 10),
+          },
+        ),
+      );
+      addTearDown(controller.dispose);
+      final store = _MemoryExpeditionSelectionStore({1: 105, target: 1});
+      final selections = <int>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: page
+                ? ExpeditionCheckPage(
+                    controller: controller,
+                    initialFleetId: target,
+                    onFleetSelected: selections.add,
+                    selectionStore: store,
+                    onBack: () {},
+                  )
+                : ExpeditionCheckContent(
+                    controller: controller,
+                    onOpenDetails: selections.add,
+                    selectionStore: store,
+                  ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final picker = find.byKey(const Key('expedition-mission-picker'));
+      expect(find.textContaining('常规检查'), findsNothing);
+      expect(find.text('请选择舰队'), findsOneWidget);
+      expect(picker, findsNothing);
+      expect(selections, isEmpty);
+      expect(store.values, {1: 105, target: 1});
+
+      await tester.tap(
+        find.byKey(Key(page ? 'fleet-button-1' : 'expedition-fleet-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('A6'), findsOneWidget);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('expedition-mission-option-2')));
+      await tester.pumpAndSettle();
+      expect(store.values, {1: 2, target: 1});
+      if (!page) {
+        await tester.tap(find.byKey(const Key('expedition-status-text')));
+        await tester.pumpAndSettle();
+      }
+      expect(selections, [1]);
+    });
+  }
 
   testWidgets(
     'switching accounts restores that accounts expedition selection',

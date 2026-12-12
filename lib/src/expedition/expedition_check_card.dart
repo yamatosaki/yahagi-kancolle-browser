@@ -155,10 +155,17 @@ class _ExpeditionCheckContentState extends State<ExpeditionCheckContent> {
         onTap: () => widget.onOpenDetails(_fleetId),
       );
     }
-    final fleet = fleets.cast<Fleet?>().firstWhere(
-      (item) => item!.id == _fleetId,
-      orElse: () => fleets.first,
-    )!;
+    final fleet = fleets.where((item) => item.id == _fleetId).firstOrNull;
+    if (fleet == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _fleetSelector(fleets),
+          SizedBox(height: _flat ? flatRowSpacing : 7),
+          _statusBox(strings.selectFleet, false, neutral: true),
+        ],
+      );
+    }
     final missionId = expeditionRules.containsKey(_missionId)
         ? _missionId
         : expeditionRules.keys.first;

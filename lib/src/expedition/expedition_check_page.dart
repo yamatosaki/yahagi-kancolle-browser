@@ -197,10 +197,36 @@ class _ExpeditionCheckPageState extends State<ExpeditionCheckPage> {
     if (!state.hasPortData || fleets.isEmpty) {
       return Center(child: Text(s.waiting));
     }
-    final fleet = fleets.cast<Fleet?>().firstWhere(
-      (f) => f!.id == fleetId,
-      orElse: () => fleets.first,
-    )!;
+    final switcher = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: appColor(context, Color(0xff0a1823)),
+        border: Border(
+          bottom: BorderSide(color: appColor(context, Color(0xff294052))),
+        ),
+      ),
+      child: FleetSwitcherBar(
+        fleets: fleets,
+        selectedFleetId: fleetId,
+        state: state,
+        sortieFleetId: state.combatState.isActive
+            ? state.combatState.sortieFleetId
+            : null,
+        anchorageRepairStartedAt: widget.controller.anchorageRepairStartedAt,
+        nosakiSparkleStartedAt: widget.controller.nosakiSparkleStartedAt,
+        showTitle: false,
+        onFleetSelected: _selectFleet,
+      ),
+    );
+    final fleet = fleets.where((f) => f.id == fleetId).firstOrNull;
+    if (fleet == null) {
+      return Column(
+        children: [
+          switcher,
+          Expanded(child: Center(child: Text(s.selectFleet))),
+        ],
+      );
+    }
     final ev = const ExpeditionEvaluator().evaluate(
       state: state,
       fleet: fleet,
@@ -219,28 +245,7 @@ class _ExpeditionCheckPageState extends State<ExpeditionCheckPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: appColor(context, Color(0xff0a1823)),
-            border: Border(
-              bottom: BorderSide(color: appColor(context, Color(0xff294052))),
-            ),
-          ),
-          child: FleetSwitcherBar(
-            fleets: fleets,
-            selectedFleetId: fleetId,
-            state: state,
-            sortieFleetId: state.combatState.isActive
-                ? state.combatState.sortieFleetId
-                : null,
-            anchorageRepairStartedAt:
-                widget.controller.anchorageRepairStartedAt,
-            nosakiSparkleStartedAt: widget.controller.nosakiSparkleStartedAt,
-            showTitle: false,
-            onFleetSelected: _selectFleet,
-          ),
-        ),
+        switcher,
         Expanded(
           child: LayoutBuilder(
             builder: (context, c) => SingleChildScrollView(

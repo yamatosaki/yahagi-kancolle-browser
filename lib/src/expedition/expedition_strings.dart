@@ -104,6 +104,15 @@ class ExpeditionStrings {
       : traditional
       ? '等待母港資料'
       : '等待母港数据';
+  String get selectFleet => _en
+      ? 'Select a fleet'
+      : _ko
+      ? '함대를 선택하세요'
+      : _ja
+      ? '艦隊を選択してください'
+      : traditional
+      ? '請選擇艦隊'
+      : '请选择舰队';
   String get selectExpedition => _en
       ? 'Select expedition'
       : _ko
