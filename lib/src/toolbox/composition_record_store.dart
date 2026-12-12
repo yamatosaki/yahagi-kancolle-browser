@@ -150,7 +150,7 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
 
   final Future<Directory> Function() _rootDirectory;
   Future<Directory> supportDirectory() => _rootDirectory();
-  static final Map<String, Future<void>> _pendingWrites = {};
+  static final Map<String, Future<void>> _pendingIndexOperations = {};
   static final Set<String> _maintenanceDirectories = {};
   static int _nextSequence = 0;
   static final StreamController<CompositionRecordChange> _changes =
@@ -160,7 +160,7 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
   Future<void> enterMaintenance(int memberId) async {
     final key = path.normalize((await _directory(memberId)).absolute.path);
     _maintenanceDirectories.add(key);
-    await _pendingWrites[key];
+    await _pendingIndexOperations[key];
   }
 
   Future<void> leaveMaintenance(int memberId) async {
@@ -174,9 +174,9 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
     bool allowDuringMaintenance = false,
   }) async {
     final key = path.normalize((await _directory(memberId)).absolute.path);
-    final previous = _pendingWrites[key];
+    final previous = _pendingIndexOperations[key];
     final done = Completer<void>();
-    _pendingWrites[key] = done.future;
+    _pendingIndexOperations[key] = done.future;
     if (previous != null) await previous;
     try {
       if (!allowDuringMaintenance && _maintenanceDirectories.contains(key)) {
@@ -184,8 +184,8 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
       }
       return await action();
     } finally {
-      if (identical(_pendingWrites[key], done.future)) {
-        _pendingWrites.remove(key);
+      if (identical(_pendingIndexOperations[key], done.future)) {
+        _pendingIndexOperations.remove(key);
       }
       done.complete();
     }
@@ -210,6 +210,16 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
   @override
   Future<List<CompositionRecord>> load(int memberId) async {
     if (memberId <= 0) return [];
+    // A concurrent reader can hold records.json open during replacement.
+    // Restore also reads its own index before leaving maintenance.
+    return _serialize(
+      memberId,
+      () => _loadUnlocked(memberId),
+      allowDuringMaintenance: true,
+    );
+  }
+
+  Future<List<CompositionRecord>> _loadUnlocked(int memberId) async {
     final index = await _index(memberId);
     if (!await index.exists()) return [];
     final decoded = jsonDecode(await index.readAsString());
@@ -252,7 +262,7 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
     String planeCountMode = 'maximum',
     String mapTag = '',
   }) => _serialize(memberId, () async {
-    final records = await load(memberId);
+    final records = await _loadUnlocked(memberId);
     if (records.length >= maxCompositionRecordsPerAccount) {
       throw const CompositionRecordLimitReachedException();
     }
@@ -291,7 +301,7 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
   @override
   Future<void> updateNote(int memberId, String id, String note) =>
       _serialize(memberId, () async {
-        final records = await load(memberId);
+        final records = await _loadUnlocked(memberId);
         final index = records.indexWhere((record) => record.id == id);
         if (index < 0) throw StateError('Record no longer exists');
         records[index] = records[index].withNote(note.trim());
@@ -302,7 +312,7 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
   @override
   Future<void> delete(int memberId, String id) =>
       _serialize(memberId, () async {
-        final records = await load(memberId);
+        final records = await _loadUnlocked(memberId);
         if (!records.any((record) => record.id == id)) return;
         await _writeIndex(
           memberId,
@@ -316,7 +326,7 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
   /// Bulk cleanup deliberately emits no deletion events: the external
   /// archive remains available for a later restore.
   Future<int> clearAll(int memberId) => _serialize(memberId, () async {
-    final records = await load(memberId);
+    final records = await _loadUnlocked(memberId);
     return _clearAllLocked(memberId, records);
   });
 
@@ -326,7 +336,7 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
     int memberId,
     List<CompositionRecord> expected,
   ) => _serialize(memberId, () async {
-    final records = await load(memberId);
+    final records = await _loadUnlocked(memberId);
     final actualJson = jsonEncode(
       records.map((record) => record.toJson()).toList(),
     );
@@ -365,7 +375,7 @@ final class FileCompositionRecordStore implements CompositionRecordStore {
         throw const FormatException('Invalid composition record');
       }
     }
-    final oldRecords = await load(memberId);
+    final oldRecords = await _loadUnlocked(memberId);
     await _writeIndex(memberId, records);
     if (removeImages) {
       for (final old in oldRecords) {

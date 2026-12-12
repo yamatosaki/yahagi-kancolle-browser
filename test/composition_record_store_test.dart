@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,6 +7,55 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/composition_record_store.dart';
 
 void main() {
+  test('cross-store readers wait for the same account index commit', () async {
+    final root = await Directory.systemTemp.createTemp('composition-order-');
+    addTearDown(() => root.delete(recursive: true));
+    final reader = FileCompositionRecordStore(rootDirectory: () async => root);
+    await _seedIndex(root, 12, 1);
+    final writing = Completer<void>();
+    final release = Completer<void>();
+    var lookups = 0;
+    final writer = FileCompositionRecordStore(
+      rootDirectory: () async {
+        // Acquire the account queue, read the index, write the PNG, then
+        // suspend immediately before replacing the index.
+        if (++lookups == 4) {
+          writing.complete();
+          await release.future;
+        }
+        return root;
+      },
+    );
+    final save = _createRecord(writer, 12);
+    await writing.future.timeout(const Duration(seconds: 5));
+    final read = reader.load(12);
+    try {
+      expect(
+        await reader.load(13).timeout(const Duration(seconds: 5)),
+        isEmpty,
+      );
+    } finally {
+      release.complete();
+    }
+    final saved = await save;
+    expect(
+      (await read).map((e) => e.id),
+      unorderedEquals(['legacy-0', saved.id]),
+    );
+    await writer.enterMaintenance(12);
+    try {
+      expect(await reader.load(12), hasLength(2));
+      await expectLater(reader.delete(12, saved.id), throwsStateError);
+    } finally {
+      await writer.leaveMaintenance(12);
+    }
+    await writer.updateNote(12, saved.id, 'saved');
+    expect(
+      (await reader.load(12)).singleWhere((e) => e.id == saved.id).note,
+      'saved',
+    );
+  });
+
   test('full legacy index rejects saves without creating a PNG', () async {
     final root = await Directory.systemTemp.createTemp('composition-limit-');
     addTearDown(() => root.delete(recursive: true));
