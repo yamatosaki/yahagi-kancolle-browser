@@ -1251,7 +1251,13 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 contentRoot,
                 nativeChannel.eventSinkFor(nativeAttachment),
                 ::applyNativeGamePresentation,
-                onWebViewRetiring = { view -> gameCaptureBridge?.onWebViewRetiring(view) },
+                onWebViewRetiring = { view ->
+                    try {
+                        gameCaptureBridge?.onWebViewRetiring(view)
+                    } finally {
+                        nativeGameWarningDialogChannel?.onWebViewRetiring(view)
+                    }
+                },
                 startupChecksEnabled = { gameStartupActivitySetting.enabled },
             )
         } catch (error: Exception) {

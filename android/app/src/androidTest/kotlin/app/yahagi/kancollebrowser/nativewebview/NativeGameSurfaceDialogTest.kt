@@ -100,6 +100,21 @@ class NativeGameSurfaceDialogTest {
         assertEquals(0, gameDowns)
     }
 
+    @Test fun hiddenCheckboxClickCannotChangeThePreferenceReturnedOnConfirmation() {
+        val result = show(payload() + ("checkbox" to mapOf("label" to "以后不再确认", "checked" to false)))
+        onMain {
+            val checkbox = find(R.id.native_game_surface_dialog_checkbox) as CheckBox
+            control.setForeground(false)
+            checkbox.performClick()
+            assertTrue(result.values.isEmpty())
+            control.setForeground(true)
+            assertFalse(checkbox.isChecked)
+            tagged("surface-dialog-action:confirm").performClick()
+        }
+        waitResult(result, mapOf("action" to "confirm", "checked" to false))
+        assertEquals(0, gameDowns)
+    }
+
     @Test fun ordinarySurfaceChoiceClosesImmediatelyWhileConfirmationStillGuardsHeldTouch() {
         val choice = show(payload() + mapOf(
             "protectInputOnDismiss" to false,

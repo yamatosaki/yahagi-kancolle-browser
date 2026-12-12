@@ -177,6 +177,70 @@ class NativeGameWarningDialogTest {
         }
     }
 
+    @Test fun detachedGameCannotMuteTheSortieFromAnOldWarning() {
+        val result = show(41)
+        onMain {
+            val mute = requireView("native-game-warning-mute")
+            (game.parent as ViewGroup).removeView(game)
+            assertFalse(game.isAttachedToWindow)
+            mute.performClick()
+            assertEquals(listOf(null), result.values)
+        }
+        waitUntil { dialog() == null }
+        assertEquals(listOf(null), result.values)
+    }
+
+    @Test fun hiddenWarningIgnoresLateClicksButCanStillBeConfirmedOnResume() {
+        val result = show(42)
+        onMain {
+            val reload = requireView("native-game-warning-reloadGame")
+            control.setForeground(false)
+            reload.performClick()
+            assertTrue(result.values.isEmpty())
+            control.setForeground(true)
+            requireView("native-game-warning-acknowledge").performClick()
+        }
+        waitUntil { dialog() == null }
+        assertEquals(listOf("acknowledge"), result.values)
+    }
+
+    @Test fun retirementCompletesOnlyTheOwningWarningAndIgnoresOldButtons() {
+        val first = show(43)
+        onMain {
+            val unrelated = WebView(it)
+            try {
+                control.onWebViewRetiring(unrelated)
+            } finally {
+                unrelated.destroy()
+            }
+            assertTrue(first.values.isEmpty())
+            val oldButton = requireView("native-game-warning-mute")
+            control.onWebViewRetiring(game)
+            control.onWebViewRetiring(game)
+            oldButton.performClick()
+            assertNull(dialog())
+            assertEquals(listOf(null), first.values)
+        }
+    }
+
+    @Test fun retirementKeepsGuardUntilTheHeldTouchEnds() {
+        val result = show(44)
+        onMain {
+            requireNotNull(dialog()).dispatchTouchEvent(event(MotionEvent.ACTION_DOWN))
+            control.onWebViewRetiring(game)
+            assertEquals(listOf(null), result.values)
+            assertNotNull(findView("native-game-warning-input-guard"))
+        }
+        SystemClock.sleep(800)
+        onMain {
+            assertNotNull(findView("native-game-warning-input-guard"))
+            requireNotNull(dialog()).dispatchTouchEvent(event(MotionEvent.ACTION_UP))
+        }
+        waitUntil { dialog() == null }
+        assertEquals(listOf(null), result.values)
+        assertEquals(0, gameDowns)
+    }
+
     @Test fun backgroundDuringTheQuietIntervalCannotStrandATransparentWindowOnResume() {
         show(45)
         onMain {

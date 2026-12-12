@@ -373,13 +373,12 @@ internal class NativeGameWarningDialogChannel(
 
     /** Back cancels a choice or confirmation without accepting its primary action. */
     private fun dismissFromUser(key: NativeGameDialogKey, version: Long = renderVersion) {
-        val request = requests[key] ?: return
+        val request = interactiveRequest(key, version) ?: return
         if (!request.spec.isSurfaceDialog && !request.spec.backCancels) {
             choose(key, "acknowledge", version)
             return
         }
-        if (version != renderVersion || queue.active != key || request.cancelled || !state.choose(key.id)
-        ) return
+        if (!state.choose(key.id)) return
         request.cancelled = true
         if (!request.spec.protectInputOnDismiss) {
             dismissWithoutProtection(key)
@@ -509,9 +508,11 @@ internal class NativeGameWarningDialogChannel(
                 text = checkbox.label
                 styleCheckbox(this)
                 isChecked = request.checkboxChecked
-                setOnCheckedChangeListener { _, checked ->
-                    if (version == renderVersion && queue.active == value.key && !state.actionChosen && !request.cancelled) {
+                setOnCheckedChangeListener { button, checked ->
+                    if (interactiveRequest(value.key, version) === request) {
                         request.checkboxChecked = checked
+                    } else if (button.isChecked != request.checkboxChecked) {
+                        button.isChecked = request.checkboxChecked
                     }
                 }
             }, spaced(16))
@@ -1074,12 +1075,23 @@ internal class NativeGameWarningDialogChannel(
         view.stateListAnimator = null
     }
 
+    private fun interactiveRequest(key: NativeGameDialogKey, version: Long): Request? {
+        if (!foreground || dialog?.isShowing != true || queue.active != key ||
+            version != renderVersion || state.actionChosen
+        ) return null
+        val request = requests[key]?.takeUnless { it.cancelled } ?: return null
+        if (request.owner !== gameWebView() || !request.owner.isAttachedToWindow) {
+            onWebViewRetiring(request.owner)
+            return null
+        }
+        return request
+    }
+
     private fun choose(key: NativeGameDialogKey, action: String, version: Long = renderVersion) {
-        val request = requests[key] ?: return
+        val request = interactiveRequest(key, version) ?: return
         val isChoice = request.spec.isSurfaceDialog && request.spec.choices.any { it.id == action }
-        if (version != renderVersion || queue.active != key || request.cancelled ||
-            (!isChoice && (action !in request.spec.displayActions || request.spec.enabled[action] != true)) || !state.choose(key.id)
-        ) return
+        if (!isChoice && (action !in request.spec.displayActions || request.spec.enabled[action] != true)) return
+        if (!state.choose(key.id)) return
         request.action = action
         if (!request.spec.protectInputOnDismiss) {
             dismissWithoutProtection(key)
@@ -1137,7 +1149,10 @@ internal class NativeGameWarningDialogChannel(
 
     private fun finishActiveRequest(key: NativeGameDialogKey) {
         val request = requests.remove(key)
-        request?.complete(if (request.cancelled) null else request.action)
+        request?.complete(
+            if (request.cancelled || request.owner !== gameWebView() || !request.owner.isAttachedToWindow) null
+            else request.action,
+        )
         queue.finish(key.kind, key.id)
         // Keep the same native window across queued notices so the
         // underlying game never gets a briefly exposed input target.
@@ -1168,29 +1183,40 @@ internal class NativeGameWarningDialogChannel(
                 val pending = requests[key]
                 pending == null || pending.owner !== currentOwner || !pending.owner.isAttachedToWindow
             }
-            // Protection belongs to a physical gesture, including a contact
-            // that started before the old reminder was confirmed or cancelled.
-            val keepProtection = previous in invalid && requests[previous]?.spec?.protectInputOnDismiss != false &&
-                (state.actionChosen || state.hasPointers)
-            queue.discardInvalid(invalid, preserveActive = keepProtection).forEach { key ->
-                requests.remove(key)?.complete(null)
-            }
-            if (keepProtection) {
-                requests[previous]?.let { pending ->
-                    pending.cancelled = true
-                    pending.complete(null)
-                }
-                if (!state.actionChosen) {
-                    previous?.let { state.choose(it.id) }
-                    showInputGuard()
-                }
-                showWindow()
-                scheduleReleaseIfQuiet()
-            } else if (queue.active != previous) {
-                state.id?.let(state::dismiss)
-                activateCurrent()
-            } else showWindow()
+            discardInvalidOwners(invalid, redisplay = true)
         }
+    }
+
+    /** A renderer can go away without a pause/resume of its Activity. */
+    fun onWebViewRetiring(view: WebView) {
+        val invalid = requests.filterValues { it.owner === view }.keys
+        if (invalid.isNotEmpty()) discardInvalidOwners(invalid, redisplay = false)
+    }
+
+    private fun discardInvalidOwners(invalid: Set<NativeGameDialogKey>, redisplay: Boolean) {
+        val previous = queue.active
+        // Protection belongs to a physical gesture, including a contact
+        // that started before the old reminder was confirmed or cancelled.
+        val keepProtection = previous in invalid && requests[previous]?.spec?.protectInputOnDismiss != false &&
+            (state.actionChosen || state.hasPointers)
+        queue.discardInvalid(invalid, preserveActive = keepProtection).forEach { key ->
+            requests.remove(key)?.complete(null)
+        }
+        if (keepProtection) {
+            requests[previous]?.let { pending ->
+                pending.cancelled = true
+                pending.complete(null)
+            }
+            if (!state.actionChosen) {
+                previous?.let { state.choose(it.id) }
+                showInputGuard()
+            }
+            if (redisplay) showWindow()
+            scheduleReleaseIfQuiet()
+        } else if (queue.active != previous) {
+            state.id?.let(state::dismiss)
+            activateCurrent()
+        } else if (redisplay) showWindow()
     }
 
     private fun cancelAllRequests() {
