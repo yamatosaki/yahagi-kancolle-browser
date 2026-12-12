@@ -22,6 +22,58 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FixedCanvasResizeTest {
     @Test
+    fun firstFitWaitsForTheRendererToEnableZoomingOut() {
+        // The CSS viewport is already stable when the renderer publishes
+        // its new zoom limits. Earlier requests have no effect.
+        class DelayedZoomView(context: Context) : WebView(context) {
+            var samples = 0
+            var zooms = 0
+            var rendered = 1.75
+
+            override fun canZoomOut() = samples >= 5
+
+            override fun evaluateJavascript(script: String, resultCallback: ValueCallback<String>?) {
+                val result = when {
+                    script.contains("const style = document.getElementById") -> "true"
+                    script.contains("const viewport = window.visualViewport") -> {
+                        samples++
+                        """{"scale":$rendered,"x":0,"y":0}"""
+                    }
+                    else -> "null"
+                }
+                resultCallback?.onReceiveValue(result)
+            }
+
+            override fun zoomBy(zoomFactor: Float) {
+                zooms++
+                if (canZoomOut()) rendered *= zoomFactor.toDouble()
+            }
+        }
+
+        val completed = CountDownLatch(1)
+        var outcome: Result<Boolean>? = null
+        val applier = FixedCanvasScaleApplier(documentClient = { null })
+        lateinit var view: DelayedZoomView
+        try {
+            onMain {
+                view = DelayedZoomView(ApplicationProvider.getApplicationContext<Context>())
+                view.settings.blockNetworkLoads = true
+                view.layout(0, 0, 1200, 720)
+                applier.apply(view, 1200, 100, 1200, 720, { true }) {
+                    outcome = it
+                    completed.countDown()
+                }
+            }
+            assertTrue(completed.await(5, TimeUnit.SECONDS))
+            assertTrue("Late zoom range still produces a fitted game", outcome!!.getOrThrow())
+            assertEquals(1, view.zooms)
+            assertEquals(1.0, view.rendered, 0.5 / 1200)
+        } finally {
+            onMain { applier.cancel(); view.destroy() }
+        }
+    }
+
+    @Test
     fun actualApplierFitsRepeatedWindowAndFullscreenChangesWithoutReload() = withGame { game ->
         for (width in listOf(1200, 600, 1200, 1500, 900, 600, 600)) {
             val completed = CountDownLatch(1)

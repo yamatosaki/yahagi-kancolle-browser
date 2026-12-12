@@ -93,7 +93,7 @@ internal class FixedCanvasScaleApplier(
                 viewportWidth.toDouble() / contentWidth,
                 key.viewportHeight.toDouble() / contentHeight,
             )
-            val calibration = FixedCanvasCalibration(targetScale, max(contentWidth, contentHeight))
+            val calibration = FixedCanvasCalibration(targetScale, max(contentWidth, contentHeight), webView::canZoomOut)
             val timeoutAction = Runnable {
                 val outcome = try {
                     if (!current()) Result.success(false)
@@ -132,7 +132,8 @@ internal class FixedCanvasScaleApplier(
                             val viewport = JSONObject(value)
                             val actualScale = viewport.getDouble("scale")
                             val offset = max(abs(viewport.getDouble("x")), abs(viewport.getDouble("y"))) * actualScale
-                            when (val action = calibration.sample(SystemClock.uptimeMillis(), actualScale, offset)) {
+                            val nativeScrolled = webView.scrollX != 0 || webView.scrollY != 0
+                            when (val action = calibration.sample(SystemClock.uptimeMillis(), actualScale, offset, nativeScrolled)) {
                                 FixedCanvasCalibration.Action.Complete -> {
                                     finish(Result.success(true))
                                     return@evaluateJavascript
