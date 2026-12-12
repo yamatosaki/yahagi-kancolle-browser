@@ -1216,31 +1216,37 @@ class QuestProgressEngine {
   }
 
   Future<void> clear() async {
+    // Leave the live counters intact on a failed write. A new session may
+    // already own the engine by the time the previous account's write returns.
+    final generation = _generation;
+    await _save(clearing: true);
+    if (generation != _generation) return;
     _records.clear();
     _ruleTypes.clear();
     _active.clear();
     _seen.clear();
     _resetBattleContext();
-    _lastSaved = null;
-    await _save();
+    persistenceError = null;
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool clearing = false}) async {
     if (_account <= 0) return;
     final account = _account;
     final generation = _generation;
     final raw = jsonEncode({
       'account': _account,
       'records': {
-        for (final e in _records.entries) e.key.toString(): e.value.toJson(),
+        if (!clearing)
+          for (final e in _records.entries) e.key.toString(): e.value.toJson(),
       },
       'ruleTypes': {
-        for (final e in _ruleTypes.entries) e.key.toString(): e.value,
+        if (!clearing)
+          for (final e in _ruleTypes.entries) e.key.toString(): e.value,
       },
-      'active': _active.values.map(_questToJson).toList(),
-      'seen': _seen.toList(),
+      'active': clearing ? const [] : _active.values.map(_questToJson).toList(),
+      'seen': clearing ? const [] : _seen.toList(),
     });
-    if (raw == _lastSaved) return;
+    if (!clearing && raw == _lastSaved) return;
     await storage.write(account, raw);
     if (generation == _generation) _lastSaved = raw;
   }
@@ -1591,7 +1597,7 @@ GameQuest _questFromJson(Map<String, dynamic> q) => GameQuest(
   type: _int(q['type']),
   state: _int(q['state']),
   progressFlag: _int(q['flag']),
-  materials: (q['materials'] as List? ?? []).map((v) => _int(v)).toList(),
+  materials: GameQuest.cachedMaterials(q['materials']),
   progressCurrent: q['current'] as int?,
   progressRequired: q['required'] as int?,
   localCompletionVerified: q['verified'] as bool?,

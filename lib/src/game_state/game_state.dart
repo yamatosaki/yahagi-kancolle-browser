@@ -702,6 +702,17 @@ class ConstructionDock {
 }
 
 class GameQuest {
+  /// Older caches may lack some of the four fixed resource cells. Preserve
+  /// their positions, matching the live quest-list decoder.
+  static List<int> cachedMaterials(Object? raw) => List<int>.generate(4, (i) {
+    if (raw is! List || i >= raw.length) return 0;
+    return switch (raw[i]) {
+      num value when value.isFinite => value.toInt(),
+      String value => int.tryParse(value) ?? 0,
+      _ => 0,
+    };
+  }, growable: false);
+
   const GameQuest({
     required this.id,
     required this.title,

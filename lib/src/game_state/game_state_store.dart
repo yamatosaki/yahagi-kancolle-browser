@@ -81,6 +81,34 @@ class GameStateStore {
     }
   }
 
+  /// Drop only the fallback quest snapshot, preserving unrelated account data.
+  Future<void> clearAccountQuests(int memberId) async {
+    if (memberId <= 0) return;
+    // Finish earlier debounced snapshots first. A failed flush retains its
+    // pending state for retry and could otherwise restore the cleared quests.
+    await flush();
+    if (_pendingStates.containsKey(memberId)) {
+      throw StateError('Game state cache write failed');
+    }
+    final operation = _writes.catchError((Object _) {}).then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      await _migrateLegacy(prefs);
+      final key = _accountKey(memberId);
+      final raw = prefs.getString(key);
+      if (raw == null) return;
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic> || data['memberId'] != memberId) {
+        throw const FormatException('Invalid account cache');
+      }
+      data['quests'] = <String, Object?>{};
+      data['hasQuestData'] = false;
+      data['activeQuestCount'] = 0;
+      await _putString(prefs, key, jsonEncode(data));
+    });
+    _writes = operation;
+    await operation;
+  }
+
   Future<void> _migrateLegacy(SharedPreferences prefs) async {
     if (prefs.getBool(_migrationKey) == true) return;
     final raw = prefs.getString(_key);

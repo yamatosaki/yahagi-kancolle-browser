@@ -1,11 +1,102 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
+import 'package:yahagi_kancolle_browser/src/game_state/game_state_controller.dart';
+import 'package:yahagi_kancolle_browser/src/game_state/game_state_serializer.dart';
+import 'package:yahagi_kancolle_browser/src/quest/quest_catalog.dart';
+import 'package:yahagi_kancolle_browser/src/quest/quest_center_page.dart';
+import 'package:yahagi_kancolle_browser/src/quest/quest_progress_engine.dart';
 import 'package:yahagi_kancolle_browser/src/quest/shared_preferences_quest_store.dart';
 
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  const row = {
+    'id': 101,
+    'title': 'legacy',
+    'detail': '',
+    'category': 1,
+    'type': 4,
+    'state': 2,
+    'progressFlag': 0,
+  };
+
+  testWidgets('legacy ledger without materials opens its rewards', (
+    tester,
+  ) async {
+    final storage = PreferencesQuestProgressStorage();
+    await storage.write(
+      1001,
+      jsonEncode({
+        'account': 1001,
+        'active': [row],
+      }),
+    );
+    final controller = GameStateController(
+      initialState: const GameState(memberId: 1001),
+      questProgress: QuestProgressEngine(goals: {}, storage: storage),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: QuestCenterPage(
+          controller: controller,
+          catalog: QuestCatalog([]),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('quest-detail-tab-rewards')));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(controller.state.quests[101]!.materials, [0, 0, 0, 0]);
+  });
+
+  test(
+    'account cache eagerly reads four reward cells without shifting',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'account.1001.quests.v1': jsonEncode([
+          {
+            ...row,
+            'materials': [10, null, '20', 30.0, 40],
+          },
+          {
+            ...row,
+            'id': 102,
+            'materials': [9],
+          },
+          {...row, 'id': 103, 'materials': false},
+        ]),
+      });
+      final loaded = await SharedPreferencesQuestStore(
+        memberId: 1001,
+      ).loadQuests();
+      expect(loaded[101]?.materials, [10, 0, 20, 30]);
+      expect(loaded[102]?.materials, [9, 0, 0, 0]);
+      expect(loaded[103]?.materials, [0, 0, 0, 0]);
+    },
+  );
+
+  test('legacy game state pads missing reward cells in place', () {
+    final restored = GameStateSerializer.deserialize(
+      jsonEncode({
+        'quests': {
+          '101': {
+            ...row,
+            'materials': [10, '20'],
+          },
+          '102': row,
+        },
+      }),
+    );
+    expect(restored.quests[101]?.materials, [10, 20, 0, 0]);
+    expect(restored.quests[102]?.materials, [0, 0, 0, 0]);
   });
 
   test(

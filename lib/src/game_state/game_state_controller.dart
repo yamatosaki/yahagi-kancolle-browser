@@ -216,27 +216,36 @@ final class GameStateController extends ChangeNotifier
     }
   }
 
-  Future<void> clearQuestsCache() async {
+  Future<void> clearQuestsCache() {
     final scope = accountSession?.current;
-    final store = _questsFor(_state.memberId);
-    if (questProgress != null) {
+    // Order a clear between captures, including a quest list arriving while
+    // persistence is in progress. Never follow a session switch to a new owner.
+    final operation = _queue.then((_) async {
       await _initialization;
-      await _queue;
       if (!_isCurrent(scope)) return;
-      await questProgress!.clear();
-    }
-    if (store != null) {
-      await store.clearQuests();
-    }
-    if (!_isCurrent(scope)) return;
-    _state = _state.copyWith(
-      quests: const {},
-      availableQuests: const {},
-      hasQuestData: false,
-      hasCompleteQuestData: false,
-      activeQuestCount: 0,
-    );
-    notifyListeners();
+      final memberId = _state.memberId;
+      if (scope != null && (!scope.isKnown || scope.memberId != memberId)) {
+        throw StateError('Game account is not verified');
+      }
+      final store = _questsFor(memberId);
+      // Retain the authoritative ledger until both fallback caches are clear.
+      await gameStateStore?.clearAccountQuests(memberId);
+      if (!_isCurrent(scope)) return;
+      await store?.clearQuests();
+      if (!_isCurrent(scope)) return;
+      await questProgress?.clear();
+      if (!_isCurrent(scope)) return;
+      _state = _state.copyWith(
+        quests: const {},
+        availableQuests: const {},
+        hasQuestData: false,
+        hasCompleteQuestData: false,
+        activeQuestCount: 0,
+      );
+      notifyListeners();
+    });
+    _queue = operation.catchError((Object _) {});
+    return operation;
   }
 
   /// Keep a rule replacement in the same order as captured game responses.

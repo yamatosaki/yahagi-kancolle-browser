@@ -17,6 +17,7 @@ import 'package:yahagi_kancolle_browser/src/game_state/game_state_controller.dar
 import 'package:yahagi_kancolle_browser/src/kcwiki_report/kcwiki_report_settings.dart';
 import 'package:yahagi_kancolle_browser/src/logbook/logbook_database.dart';
 import 'package:yahagi_kancolle_browser/src/prototype_status_controller.dart';
+import 'package:yahagi_kancolle_browser/src/quest/shared_preferences_quest_store.dart';
 import 'package:yahagi_kancolle_browser/src/settings/data_settings_page.dart';
 import 'package:yahagi_kancolle_browser/src/telemetry/telemetry_controller.dart';
 import 'package:yahagi_kancolle_browser/src/telemetry/telemetry_service.dart';
@@ -564,6 +565,44 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('failed quest cleanup reports a safe error only', (tester) async {
+    final capture = await CaptureModeController.load(_MemoryCaptureModeStore());
+    final browser = GameBrowserController();
+    final gameCapture = GameCaptureController();
+    final prototype = PrototypeStatusController();
+    final gameState = GameStateController(questStore: _FailingQuestStore());
+    addTearDown(capture.dispose);
+    addTearDown(browser.dispose);
+    addTearDown(gameCapture.dispose);
+    addTearDown(prototype.dispose);
+    addTearDown(gameState.dispose);
+    await tester.pumpWidget(
+      withTopNotice(
+        DataSettingsPage(
+          captureModeController: capture,
+          browserController: browser,
+          gameCaptureController: gameCapture,
+          prototypeStatusController: prototype,
+          gameStateController: gameState,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('settings-clear-quest-cache')));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('清理失败'), findsOneWidget);
+    expect(find.textContaining('synthetic detail'), findsNothing);
+    expect(find.text('已清除任务数据本地缓存'), findsNothing);
+  });
+}
+
+final class _FailingQuestStore extends SharedPreferencesQuestStore {
+  @override
+  SharedPreferencesQuestStore forAccount(int memberId) => this;
+
+  @override
+  Future<void> clearQuests() async => throw StateError('synthetic detail');
 }
 
 final class _MemoryCacheStore implements GameResourceCacheStore {

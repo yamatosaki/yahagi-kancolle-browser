@@ -316,7 +316,7 @@ class GameStateSerializer {
             type: _int(v['type']) ?? 0,
             state: state,
             progressFlag: _int(v['progressFlag']) ?? 0,
-            materials: _intList(v['materials']),
+            materials: GameQuest.cachedMaterials(v['materials']),
             progressCurrent: progressCurrent,
             progressRequired: progressRequired,
             localCompletionVerified: _completionVerification(

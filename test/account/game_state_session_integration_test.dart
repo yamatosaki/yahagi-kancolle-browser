@@ -135,6 +135,163 @@ void main() {
     expect(harness.controller.completedQuestIds, {901});
   });
 
+  test('cleared tasks stay gone when a later login loses its ledger', () async {
+    await _seedLedgers();
+    final harness = await _Harness.create();
+    await harness.login(1001);
+    expect(harness.controller.state.quests.keys, [201]);
+    await harness.controller.clearQuestsCache();
+    expect(harness.controller.state.quests, isEmpty);
+    expect(harness.controller.completedQuestIds, isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('account.1001.quests.v1'), isFalse);
+    await prefs.remove('quest_progress_v1_1001');
+    await harness.login(2002);
+    expect(harness.controller.state.quests.keys, [202]);
+    expect(harness.controller.completedQuestIds, {902});
+    await harness.login(1001);
+    expect(harness.controller.state.quests, isEmpty);
+    expect(harness.controller.lastError, isNull);
+  });
+
+  test('clear waits for pending writes and preserves other fields', () async {
+    final store = GameStateStore(saveDelay: const Duration(hours: 1));
+    final harness = await _Harness.create(cache: store);
+    await harness.login(1001);
+    await harness.send(_ships(71, 7));
+    await harness.controller.clearQuestsCache();
+    final reread = await GameStateStore().loadForAccount(1001);
+    expect(reread.quests, isEmpty);
+    expect(reread.ships.keys, [71]);
+    expect(reread.hasQuestData, isFalse);
+    expect(reread.activeQuestCount, 0);
+    await store.flush();
+    expect((await store.loadForAccount(1001)).quests, isEmpty);
+  });
+
+  test('failed cache cleanup preserves progress and can be retried', () async {
+    await _seedLedgers();
+    var fail = false;
+    final store = GameStateStore(
+      writeString: (prefs, key, raw) async {
+        if (fail && key == 'account.1001.game_state.v1') return false;
+        return prefs.setString(key, raw);
+      },
+    );
+    final harness = await _Harness.create(cache: store);
+    await harness.login(1001);
+    await store.flush();
+    fail = true;
+    await expectLater(harness.controller.clearQuestsCache(), throwsStateError);
+    expect(harness.controller.state.quests.keys, [201]);
+    expect(harness.controller.completedQuestIds, {901});
+    fail = false;
+    await harness.controller.clearQuestsCache();
+    expect(harness.controller.state.quests, isEmpty);
+    expect((await store.loadForAccount(1001)).quests, isEmpty);
+  });
+
+  test('a later quest response wins over an earlier clear', () async {
+    final harness = await _Harness.create();
+    await harness.login(1001);
+    final clearing = harness.controller.clearQuestsCache();
+    harness.dispatch(
+      kcsapiEvent(
+        '/kcsapi/api_get_member/questlist',
+        {
+          'api_count': 1,
+          'api_exec_count': 1,
+          'api_page_count': 1,
+          'api_list': [
+            {'api_no': 111, 'api_state': 2, 'api_type': 4, 'api_title': 'new'},
+          ],
+        },
+        requestParams: {'api_tab_id': 0},
+        capturedAt: _now,
+      ),
+    );
+    await clearing;
+    await harness.controller.idle;
+    expect(harness.controller.state.quests.keys, [111]);
+    expect(harness.controller.lastError, isNull);
+  });
+
+  test('failed pending snapshot cannot restore tasks after retry', () async {
+    var fail = true;
+    final store = GameStateStore(
+      writeString: (prefs, key, value) async {
+        if (fail && key == 'account.1001.game_state.v1') return false;
+        return prefs.setString(key, value);
+      },
+    );
+    final harness = await _Harness.create(cache: store);
+    await harness.login(1001);
+    await expectLater(harness.controller.clearQuestsCache(), throwsStateError);
+    expect(harness.controller.state.quests.keys, [201]);
+    fail = false;
+    await harness.controller.clearQuestsCache();
+    await store.flush();
+    expect((await GameStateStore().loadForAccount(1001)).quests, isEmpty);
+  });
+
+  test('unverified identity cannot clear any saved quest state', () async {
+    await _seedLedgers();
+    final harness = await _Harness.create();
+    await expectLater(harness.controller.clearQuestsCache(), throwsStateError);
+    await harness.login(1001);
+    expect(harness.controller.state.quests.keys, [201]);
+    expect(harness.controller.completedQuestIds, {901});
+    await harness.login(2002);
+    expect(harness.controller.state.quests.keys, [202]);
+    expect(harness.controller.completedQuestIds, {902});
+  });
+
+  test('failed ledger cleanup keeps live progress until retry', () async {
+    await _seedLedgers();
+    final ledger = _FailingLedger();
+    final harness = await _Harness.create(ledger: ledger);
+    await harness.login(1001);
+    ledger.fail = true;
+    await expectLater(harness.controller.clearQuestsCache(), throwsStateError);
+    expect(harness.controller.completedQuestIds, {901});
+    expect(harness.controller.state.quests.keys, [201]);
+    ledger.fail = false;
+    await harness.controller.clearQuestsCache();
+    expect(harness.controller.completedQuestIds, isEmpty);
+    expect(harness.controller.state.quests, isEmpty);
+  });
+
+  test('an in-flight clear never changes the next account', () async {
+    await _seedLedgers();
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final store = GameStateStore(
+      writeString: (prefs, key, value) async {
+        if (key == 'account.1001.game_state.v1' && !started.isCompleted) {
+          started.complete();
+          await release.future;
+        }
+        return prefs.setString(key, value);
+      },
+    );
+    final harness = await _Harness.create(cache: store);
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
+    await harness.login(1001);
+    final clearing = harness.controller.clearQuestsCache();
+    await Future.any([clearing, started.future]);
+    expect(started.isCompleted, isTrue);
+    harness.dispatch(_basic(2002));
+    release.complete();
+    await clearing;
+    await harness.controller.idle;
+    expect(harness.controller.state.memberId, 2002);
+    expect(harness.controller.state.quests.keys, [202]);
+    expect(harness.controller.completedQuestIds, {902});
+    expect((await store.loadForAccount(2002)).quests.keys, [202]);
+  });
+
   test(
     'a delayed account snapshot cannot publish after identity switches',
     () async {
@@ -343,6 +500,16 @@ class _DelayedAccountCache extends GameStateStore {
       await release.future;
     }
     return super.loadForAccount(memberId);
+  }
+}
+
+class _FailingLedger extends PreferencesQuestProgressStorage {
+  bool fail = false;
+
+  @override
+  Future<void> write(int account, String value) async {
+    if (fail) throw StateError('ledger unavailable');
+    await super.write(account, value);
   }
 }
 

@@ -236,7 +236,20 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
                     onTap: () async {
                       final session = _accountSession;
                       final scope = session.current;
-                      await gameStateController.clearQuestsCache();
+                      try {
+                        await gameStateController.clearQuestsCache();
+                      } catch (_) {
+                        if (context.mounted && session.isCurrent(scope)) {
+                          TopNotice.show(
+                            context,
+                            message: RecordBackupStrings.of(
+                              context,
+                            ).clearFailed(l10n.clearQuestCache),
+                            tone: TopNoticeTone.error,
+                          );
+                        }
+                        return;
+                      }
                       if (context.mounted && session.isCurrent(scope)) {
                         TopNotice.show(
                           context,

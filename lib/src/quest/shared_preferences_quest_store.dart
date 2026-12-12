@@ -47,9 +47,7 @@ class SharedPreferencesQuestStore implements AccountQuestStore {
             type: item['type'] as int,
             state: state,
             progressFlag: item['progressFlag'] as int,
-            materials:
-                (item['materials'] as List<dynamic>?)?.cast<int>() ??
-                const <int>[0, 0, 0, 0],
+            materials: GameQuest.cachedMaterials(item['materials']),
             progressCurrent: progressCurrent,
             progressRequired: progressRequired,
             localCompletionVerified: _completionVerification(
@@ -102,7 +100,9 @@ class SharedPreferencesQuestStore implements AccountQuestStore {
     final memberId = _memberId;
     if (memberId <= 0) return;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyQuests(memberId));
+    if (!await prefs.remove(_keyQuests(memberId))) {
+      throw StateError('Quest cache removal failed');
+    }
   }
 
   static int? _int(Object? value) {
