@@ -101,16 +101,14 @@ String buildNativeGameCaptureScript() {
     YahagiNativeCapture.postMessage(JSON.stringify(event));
   };
 
-  const publish = ({
+  const publish = (path, {
     method,
-    url,
     requestBody,
     responseBody,
     statusCode,
     transport,
   }) => {
     try {
-      const path = targetPath(url);
       if (path === null || typeof responseBody !== 'string') return;
       if (
         typeof YahagiNativeCapture !== 'object' ||
@@ -290,9 +288,9 @@ String buildNativeGameCaptureScript() {
       snapshotParams.set('api_tab_id', '0');
       snapshotParams.set('api_page_no', '1');
       snapshotParams.set('yahagi_full_quest_snapshot', '1');
-      publish({
+      // The target set may have changed while fetching the snapshot pages.
+      publish(targetPath(url), {
         method: 'POST',
-        url,
         requestBody: snapshotParams,
         responseBody: JSON.stringify({
           api_result: 1,
@@ -310,6 +308,15 @@ String buildNativeGameCaptureScript() {
       // Keep the previous cache when any page cannot be read or validated.
     } finally {
       questSnapshotInFlight = false;
+    }
+  };
+
+  const captureResponse = (event) => {
+    // Recheck the current list at completion. Only quest pages need a snapshot.
+    const path = targetPath(event.url);
+    publish(path, event);
+    if (path === questListPath) {
+      void syncCompleteQuestSnapshot(event.url, event.requestBody);
     }
   };
 
@@ -342,7 +349,7 @@ String buildNativeGameCaptureScript() {
             const capturedResponse = originalFetchResponse(response);
             Promise.all([capturedResponse.clone().text(), requestBodyPromise])
               .then(([responseBody, capturedRequestBody]) => {
-                publish({
+                captureResponse({
                   method,
                   url,
                   requestBody: capturedRequestBody,
@@ -350,7 +357,6 @@ String buildNativeGameCaptureScript() {
                   statusCode: response.status,
                   transport: 'fetch',
                 });
-                void syncCompleteQuestSnapshot(url, capturedRequestBody);
               })
               .catch(() => {});
           } catch (_) {
@@ -422,7 +428,7 @@ String buildNativeGameCaptureScript() {
             }
             if (typeof responseBody === 'string') {
               const url = this.responseURL || request.url;
-              publish({
+              captureResponse({
                 method: request.method,
                 url,
                 requestBody: body,
@@ -430,7 +436,6 @@ String buildNativeGameCaptureScript() {
                 statusCode: this.status,
                 transport: 'xhr',
               });
-              void syncCompleteQuestSnapshot(url, body);
             }
           } catch (_) {}
         };

@@ -13,8 +13,9 @@ const source = fs.readFileSync(
 );
 const port = '/kcsapi/api_port/port';
 const battle = '/kcsapi/api_req_sortie/battle';
+const quest = '/kcsapi/api_get_member/questlist';
 const script = source.match(/return '''\r?\n([\s\S]+?)\r?\n''';/)[1]
-  .replace('$encodedPaths', JSON.stringify([port, battle]))
+  .replace('$encodedPaths', JSON.stringify([port, battle, quest]))
   .replaceAll('$captureSessionIdPlaceholder', 'offline')
   .replaceAll('__YAHAGI_BINARY_CAPTURE_ENABLED__', 'false');
 
@@ -52,7 +53,7 @@ function create({fetch = async () => new Response('ok')} = {}) {
   }
   const ctx = {
     URL, URLSearchParams, FormData, Request, fetch, XMLHttpRequest: FakeXHR,
-    location: {href: 'https://example.invalid/'},
+    performance: {timeOrigin: 12345}, location: {href: 'https://example.invalid/'},
     YahagiNativeCapture: {postMessage(m) { messages.push(JSON.parse(m)); }},
   };
   ctx.window = ctx;
@@ -259,4 +260,48 @@ test('an unreadable init property still delegates to the original fetch', async 
   const init = {get method() { throw new Error('cannot observe'); }};
   await assert.rejects(ctx.fetch(port, init), e => e === cause);
   assert.deepEqual(messages, []);
+});
+
+for (const transport of ['xhr', 'fetch']) {
+  test(transport + ' parses ordinary URLs only on dispatch and completion, without quest clock reads', async () => {
+    const {ctx, messages, x} = create();
+    const work = {urls: 0, clock: 0};
+    ctx.URL = class extends URL {
+      constructor(...args) { super(...args); work.urls++; }
+    };
+    ctx.Date = class extends Date {
+      static now() { work.clock++; return 50000; }
+    };
+    for (const id of [1, 2, 3]) {
+      const url = battle + '?v=' + id;
+      const body = 'api_deck_id=' + id;
+      if (transport === 'xhr') {
+        x.open('POST', url);
+        x.send(body);
+        x.finish();
+      } else {
+        await ctx.fetch(url, {method: 'POST', body});
+      }
+    }
+    await new Promise(setImmediate);
+    assert.deepEqual(captures(messages), [[battle, '1'], [battle, '2'], [battle, '3']]);
+    assert.deepEqual(work, {urls: 6, clock: 0});
+  });
+}
+
+test('a delayed full quest snapshot rechecks the path set just before publication', async () => {
+  let release;
+  const {ctx, messages, x} = create({
+    fetch: () => new Promise(resolve => { release = resolve; }),
+  });
+  x.open('POST', quest);
+  x.send('api_token=fixture&api_page_no=1');
+  x.finish();
+  assert.equal(typeof release, 'function');
+  ctx.__yahagiTargetPaths.delete(quest);
+  release(new Response('{"api_result":1,"api_data":{"api_count":0,"api_exec_count":0,"api_list":[]}}'));
+  await new Promise(setImmediate);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].path, quest);
+  assert.deepEqual(messages[0].requestParams, {api_page_no: '1'});
 });
