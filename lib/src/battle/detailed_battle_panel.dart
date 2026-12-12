@@ -15,6 +15,7 @@ import '../layout/panel_style.dart';
 import '../settings/battle_prediction_settings.dart';
 import '../settings/battle_status_effect_settings.dart';
 import 'battle_fleet_block.dart';
+import 'battle_detail_strings.dart';
 import 'battle_models.dart';
 import 'battle_pills.dart';
 import 'battle_prediction_sections.dart';
@@ -494,6 +495,16 @@ class _BattleShipRow extends StatelessWidget {
           ),
         );
       }
+      if (ship.hpUnknown) {
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            BattleDetailStrings.of(context).hpUnknown,
+            style: appTextStyle(context, const TextStyle(fontSize: 10)),
+          ),
+        );
+      }
       return Opacity(
         key: pulsing
             ? Key('battle-damage-hp-pulse-$side-$absolutePosition')
@@ -559,6 +570,7 @@ class _BattleShipRow extends StatelessWidget {
 
     final shouldPulse =
         !isEscaped &&
+        !ship.hpUnknown &&
         ship.currentHp > 0 &&
         ship.maxHp > 0 &&
         ship.currentHp * 4 <= ship.maxHp * 3;

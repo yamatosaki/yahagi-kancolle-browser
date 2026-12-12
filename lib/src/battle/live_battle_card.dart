@@ -967,6 +967,16 @@ class _CompactBarRow extends StatelessWidget {
           ),
         );
       }
+      if (ship.hpUnknown) {
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            BattleDetailStrings.of(context).hpUnknown,
+            style: appTextStyle(context, const TextStyle(fontSize: 10)),
+          ),
+        );
+      }
       final hpNumber = Opacity(
         key: pulsing ? Key('compact-damage-hp-number-$keyName-$index') : null,
         opacity: opacity,
@@ -1028,6 +1038,7 @@ class _CompactBarRow extends StatelessWidget {
 
     final shouldPulse =
         !isEscaped &&
+        !ship.hpUnknown &&
         ship.currentHp > 0 &&
         ship.maxHp > 0 &&
         ship.currentHp * 4 <= ship.maxHp * 3;
