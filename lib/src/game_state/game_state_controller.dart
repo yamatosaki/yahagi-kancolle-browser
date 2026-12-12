@@ -87,13 +87,18 @@ final class GameStateController extends ChangeNotifier
   void _onAccountChanged() {
     final scope = accountSession!.current;
     if (identical(scope, _accountScope)) return;
+    final previousScope = _accountScope;
     _accountScope = scope;
     _sortieConsumptions.clear();
     _fleetBattleDisplayHold = null;
     _captureContinuityInterrupted = false;
     _sortieCaptureDocumentId = null;
     _hasAcceptedLiveEvent = true;
+    _appliedPort = null;
     if (!scope.isKnown ||
+        (previousScope != null &&
+            previousScope.isKnown &&
+            previousScope.memberId != scope.memberId) ||
         (_state.memberId > 0 && _state.memberId != scope.memberId)) {
       _state = sharedGameData(_state);
     }
@@ -266,6 +271,12 @@ final class GameStateController extends ChangeNotifier
   GameState _state;
   Future<void> _queue = Future<void>.value();
   Future<void> _logbookQueue = Future<void>.value();
+
+  // The capture timestamp is not unique. Keep only a weak reference to
+  // the exact event that supplied the current port snapshot.
+  WeakReference<CapturedApiEvent>? _appliedPort;
+  bool didApplyPort(CapturedApiEvent event) =>
+      identical(_appliedPort?.target, event);
   String? _lastLogbookError;
   String? _lastError;
   String? _lastUpdatedPath;
@@ -352,6 +363,7 @@ final class GameStateController extends ChangeNotifier
   @override
   void interruptCaptureContinuity() {
     _captureContinuityGeneration++;
+    _appliedPort = null;
     _captureContinuityInterrupted = true;
     questProgress?.interruptCaptureContinuity();
     final hadLiveFleetPresets = _state.hasLiveFleetPresets;
@@ -484,6 +496,7 @@ final class GameStateController extends ChangeNotifier
       return;
     }
     final scope = accountSession?.current;
+    if (event.path == '/kcsapi/api_port/port') _appliedPort = null;
     final fleetPresetEvent = GameCapturePathCatalog.fleetPresets.contains(
       event.path,
     );
@@ -607,6 +620,9 @@ final class GameStateController extends ChangeNotifier
           );
           _state = next;
           _lastUpdatedPath = event.path;
+          if (event.path == '/kcsapi/api_port/port') {
+            _appliedPort = WeakReference(event);
+          }
           _lastError = null;
           // Goal transitions must be observed before a following response can
           // claim/remove the task. Ordinary UI updates still coalesce by frame.

@@ -19,10 +19,12 @@ abstract interface class GameApiEventConsumer {
   Future<void> get idle;
 }
 
-abstract interface class GameApiContinuityGuard {
-  void interruptCaptureContinuity();
-
+abstract interface class GameApiEventGuard {
   bool allowsCaptureEvent(CapturedApiEvent event);
+}
+
+abstract interface class GameApiContinuityGuard implements GameApiEventGuard {
+  void interruptCaptureContinuity();
 }
 
 final class GameApiTiming {
@@ -334,7 +336,7 @@ final class GameApiEventPipeline {
               prepared.decodedEnvelope!['api_result'].toString() != '1') ||
           !_acceptDocument(prepared) ||
           !_sequenceGate.accept(prepared) ||
-          !_consumers.whereType<GameApiContinuityGuard>().every(
+          !_consumers.whereType<GameApiEventGuard>().every(
             (guard) => guard.allowsCaptureEvent(prepared),
           )) {
         success = false;

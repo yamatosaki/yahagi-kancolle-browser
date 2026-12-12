@@ -33,10 +33,11 @@ import 'battle_detail_models.dart';
 import 'battle_detail_replay_builder.dart';
 
 final class BattleController extends ChangeNotifier
-    implements GameApiEventConsumer {
+    implements GameApiEventConsumer, GameApiEventGuard {
   BattleController({
     required this.gameState,
     this.waitForGameState,
+    this.didApplyPort,
     void Function(Map<int, int> hpByShipId, DateTime capturedAt)?
     onFriendlyHpUpdated,
     void Function(
@@ -74,6 +75,7 @@ final class BattleController extends ChangeNotifier
 
   final GameState Function() gameState;
   final Future<void> Function()? waitForGameState;
+  final bool Function(CapturedApiEvent event)? didApplyPort;
   void Function(Map<int, int> hpByShipId, DateTime capturedAt)?
   _friendlyHpUpdater;
   void Function(
@@ -387,6 +389,24 @@ final class BattleController extends ChangeNotifier
   bool supportsPath(String path) =>
       GameCapturePathCatalog.battle.contains(path);
 
+  // Reject repeats before the pipeline fans out to task counters and logs.
+  // Only a new daytime practice can start another session without navigation.
+  @override
+  bool allowsCaptureEvent(CapturedApiEvent event) {
+    final session = _session;
+    if (session == null) return true;
+    final path = event.path;
+    if (_resultPaths.contains(path)) {
+      return !session.completed &&
+          _context.practice ==
+              (path == '/kcsapi/api_req_practice/battle_result');
+    }
+    if (!_battlePaths.contains(path)) return true;
+    if (session.completed) return path == '/kcsapi/api_req_practice/battle';
+    final data = event.decodedEnvelope?['api_data'];
+    return data is! Map<String, Object?> || !session.containsPhase(path, data);
+  }
+
   Future<void> _reduce(CapturedApiEvent event, int generation) async {
     final envelope =
         event.decodedEnvelope ??
@@ -400,8 +420,17 @@ final class BattleController extends ChangeNotifier
         event.path == '/kcsapi/api_start2/getData') {
       _map(data); // Do not clear a valid session for a malformed snapshot.
       if (event.path == '/kcsapi/api_port/port' &&
+          !_hasTrustedDamageControlBaseline &&
           _map(data)['api_ship'] is List) {
-        _hasTrustedDamageControlBaseline = true;
+        // A syntactically valid envelope can still fail the port reducer.
+        // After a gap, never trust the previous state's inventory as new.
+        final state = gameState();
+        _hasTrustedDamageControlBaseline =
+            state.hasPortData &&
+            (didApplyPort?.call(event) ??
+                state.updatedAt == event.capturedAt) &&
+            !state.combatState.isActive &&
+            state.ships.isNotEmpty;
       }
       _current = null;
       _archiveSession();
@@ -419,6 +448,15 @@ final class BattleController extends ChangeNotifier
       return;
     }
     final map = _map(data);
+    // Direct consumers do not necessarily dispatch through the pipeline.
+    if (!allowsCaptureEvent(event.withDecodedEnvelope(envelope))) return;
+    if (event.path == '/kcsapi/api_req_practice/battle' &&
+        _session?.completed == true) {
+      _session = null;
+      _predictionEngine = null;
+      _current = null;
+      _context = const BattleContext(practice: true);
+    }
     if (event.path.startsWith('/kcsapi/api_req_practice/')) {
       _clearSortieMapProgress();
     } else if (!_mapPaths.contains(event.path)) {

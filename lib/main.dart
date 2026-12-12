@@ -599,6 +599,7 @@ Future<void> main() async {
     accountSession: accountSession,
     gameState: () => gameStateController.state,
     waitForGameState: () => gameStateController.idle,
+    didApplyPort: gameStateController.didApplyPort,
     onFriendlyHpUpdated: gameStateController.applyFriendlyBattleHp,
     onDamageControlConsumed: gameStateController.applyDamageControlConsumption,
     onFleetBattleDisplayStarted: gameStateController.beginFleetBattleDisplay,

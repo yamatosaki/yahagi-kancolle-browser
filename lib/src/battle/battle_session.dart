@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'battle_models.dart';
 
 class BattleSessionPacket {
@@ -69,6 +71,18 @@ class BattleSession {
     _replaceSlots(friendEscortSlots, friendEscort);
     _replaceSlots(enemyMainSlots, enemyMain);
     _replaceSlots(enemyEscortSlots, enemyEscort);
+  }
+
+  // Compare only repeated phases within this node. Keep the original
+  // packet sanitized and never retain a second copy of the raw response.
+  bool containsPhase(String path, Map<String, Object?> data) {
+    for (final packet in _packets) {
+      if (packet.path == path &&
+          jsonEncode(packet.data) == jsonEncode(_sanitizeMap(data))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void appendPacket({

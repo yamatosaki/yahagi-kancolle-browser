@@ -2042,13 +2042,24 @@ class GameStateReducer {
       ? _clearMemberData(state)
       : state;
 
+  // A partial update may contain level/capacity without an identity. It
+  // must never turn verified personal state into unowned, reusable data.
+  int? _snapshotMember(Map<String, Object?>? basic) {
+    if (basic == null || !basic.containsKey('api_member_id')) return null;
+    final id = _strictInt(basic['api_member_id']);
+    if (id == null || id <= 0) {
+      throw const GameApiParseException('Invalid member ID');
+    }
+    return id;
+  }
+
   GameState _basic(
     GameState state,
     Map<String, Object?> basic,
     CapturedApiEvent event,
     String origin,
-  ) => _forMember(state, _asInt(basic['api_member_id'])).copyWith(
-    memberId: _asInt(basic['api_member_id']),
+  ) => _forMember(state, _snapshotMember(basic) ?? 0).copyWith(
+    memberId: _snapshotMember(basic),
     admiralLevel: _asInt(basic['api_level']),
     maxShipCount: basic.containsKey('api_max_chara')
         ? _asInt(basic['api_max_chara'])
@@ -2072,9 +2083,10 @@ class GameStateReducer {
     bool hasPortData = false,
   }) {
     final basic = _optionalMap(data['api_basic']);
-    state = _forMember(state, _asInt(basic?['api_member_id']));
+    final memberId = _snapshotMember(basic);
+    state = _forMember(state, memberId ?? 0);
     return state.copyWith(
-      memberId: basic == null ? null : _asInt(basic['api_member_id']),
+      memberId: memberId,
       admiralLevel: basic == null ? null : _asInt(basic['api_level']),
       maxShipCount: basic?.containsKey('api_max_chara') == true
           ? _asInt(basic!['api_max_chara'])
@@ -2172,7 +2184,7 @@ class GameStateReducer {
       final row = _requiredMap(value, 'port fleet');
       final id = _strictInt(row['api_id']);
       if (id == null || id <= 0 || !fleetIds.add(id)) {
-        throw const GameApiParseException('回港舰队编号无效或重复');
+        throw const GameApiParseException('Invalid or duplicate port fleet ID');
       }
       // Legacy partial rows can omit status, but that must not turn a known
       // expedition into a return or supply an inferred idle state.
@@ -2183,7 +2195,7 @@ class GameStateReducer {
           ? _strictInt(mission.first)
           : null;
       if (status == null || status < 0) {
-        throw const GameApiParseException('回港舰队缺少有效的远征状态');
+        throw const GameApiParseException('Port fleet has no valid expedition status');
       }
       // Dropping a known crew would incorrectly unblock those ships. An
       // empty crew without a prior roster cannot unblock any known members.
@@ -2191,12 +2203,12 @@ class GameStateReducer {
           (previous[id]?.shipIds.any((ship) => ship > 0) ?? false)) {
         final ships = row['api_ship'];
         if (ships is! List || !ships.any((id) => (_strictInt(id) ?? 0) > 0)) {
-          throw const GameApiParseException('回港远征舰队缺少成员');
+          throw const GameApiParseException('Port expedition fleet has no crew');
         }
       }
     }
     if (onExpedition.isNotEmpty) {
-      throw const GameApiParseException('回港数据缺少正在远征的舰队');
+      throw const GameApiParseException('Port response omits an active expedition fleet');
     }
   }
 
@@ -3371,12 +3383,24 @@ class GameStateReducer {
   ) {
     final isStart = event.path.endsWith('/start');
     final nextNode = _asInt(data['api_no']);
-    final mapArea = _asInt(data['api_maparea_id']);
-    final mapInfo = _asInt(data['api_mapinfo_no']);
+    final currentCombat = isStart ? CombatState.empty : state.combatState;
+    var mapArea = _asInt(
+      data['api_maparea_id'],
+      _asInt(event.requestParams['api_maparea_id']),
+    );
+    var mapInfo = _asInt(
+      data['api_mapinfo_no'],
+      _asInt(event.requestParams['api_mapinfo_no']),
+    );
+    if (currentCombat.isActive &&
+        (mapArea <= 0 || mapArea == currentCombat.mapArea) &&
+        (mapInfo <= 0 || mapInfo == currentCombat.mapInfo)) {
+      if (mapArea <= 0) mapArea = currentCombat.mapArea;
+      if (mapInfo <= 0) mapInfo = currentCombat.mapInfo;
+    }
     final sortieFleetId = _asInt(event.requestParams['api_deck_id']);
     final landBases = _applyLandBaseRaid(state.landBases, data, mapArea);
 
-    final currentCombat = isStart ? CombatState.empty : state.combatState;
     final nextEscaped = isStart ? const <int>{} : currentCombat.escapedShipIds;
 
     return state.copyWith(

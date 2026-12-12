@@ -434,9 +434,18 @@ final class _PoiBattleSimulator {
     final damages = _list(map['api_damage']);
     final attackTypes = _list(map[isNight ? 'api_sp_list' : 'api_at_type']);
     final mainFleetRange = _fleetRange(_friendMain);
-    for (var row = 0; row < defenders.length && row < damages.length; row++) {
+    for (var row = 0; row < defenders.length; row++) {
       final targets = _list(defenders[row]);
-      final hits = _list(damages[row]);
+      final hits = row < damages.length ? _list(damages[row]) : const [];
+      if (targets.any((target) => _int(target) >= 0) && hits.isEmpty) {
+        _issues.add(
+          BattleParseIssue(
+            stage: stage,
+            message: 'missing damage for attack row $row',
+          ),
+        );
+        continue;
+      }
       final enemyAttack = row < flags.length
           ? _int(flags[row]) != 0
           : (targets.isNotEmpty && _int(targets.first) < mainFleetRange);

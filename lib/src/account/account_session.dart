@@ -87,7 +87,7 @@ final class AccountSession extends ChangeNotifier
           : data;
       if (basic is! Map) return;
       final raw = basic['api_member_id'];
-      final memberId = raw is num ? raw.toInt() : int.tryParse('$raw');
+      final memberId = raw is int ? raw : int.tryParse('$raw');
       if (memberId != null && memberId > 0) {
         final accountChanged = memberId != _current.memberId;
         final previousAdmiralName = _admiralName;
