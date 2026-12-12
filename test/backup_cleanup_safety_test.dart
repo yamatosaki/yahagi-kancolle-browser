@@ -34,11 +34,16 @@ void main() {
     'export',
     'import',
     'restore',
+    'confirmed-records',
+    'confirmed-policy',
+    'confirmed-session',
   ]) {
     test(
       'cleanup is fenced by starting account and archived records ($scenario)',
       () async {
-        final enableBackup = !['logbook', 'composition'].contains(scenario);
+        final interactive = scenario.startsWith('confirmed-');
+        final enableBackup =
+            !interactive && !['logbook', 'composition'].contains(scenario);
         SharedPreferences.setMockInitialValues({
           SharedPreferencesRecordBackupEnabledStore.key: enableBackup,
         });
@@ -94,6 +99,56 @@ void main() {
         });
         await service.start();
         await service.flush();
+        if (interactive) {
+          final scope = session.current;
+          final db = dbs[1]!;
+          final tables = await db.backupSnapshot();
+          final records = await store.load(1);
+          final backedUp = scenario == 'confirmed-policy';
+          expect(service.enabled, isFalse);
+          if (scenario == 'confirmed-session') {
+            session.selectMember(2);
+            session.selectMember(1);
+          } else if (scenario == 'confirmed-records') {
+            await store.updateNote(1, records.single.id, 'new note');
+            await db.insertRetirementRecord(
+              timestamp: 101,
+              type: 'sample',
+              shipType: 'sample',
+              shipName: 'after confirmation',
+              level: 1,
+            );
+          }
+          await expectLater(
+            service.clearLogbookMain(
+              confirmation: (scope: scope, backedUp: backedUp, tables: tables),
+            ),
+            throwsStateError,
+          );
+          await expectLater(
+            service.clearCompositionMain(
+              confirmation: (
+                scope: scope,
+                backedUp: backedUp,
+                records: records,
+              ),
+            ),
+            throwsStateError,
+          );
+          final updated = scenario == 'confirmed-records';
+          expect(
+            (await store.load(1)).single.note,
+            updated ? 'new note' : 'legacy',
+          );
+          expect(
+            (await db.getRetirementRecords()).map((r) => r['ship_name']),
+            unorderedEquals(['sample', if (updated) 'after confirmation']),
+          );
+          expect((await store.load(2)).single.note, 'legacy');
+          expect(await dbs[2]!.getRetirementRecords(), hasLength(1));
+          expect(port.backups, isEmpty);
+          return;
+        }
         if (enableBackup && scenario != 'legacy') {
           final accountOne = BackupArchive.decode(port.backups[1]!);
           final Future<dynamic> operation = switch (scenario) {

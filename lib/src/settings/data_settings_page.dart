@@ -466,8 +466,8 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
     final count = tables.entries
         .where((entry) => entry.key != 'pending_construction_logs')
         .fold<int>(0, (sum, entry) => sum + entry.value.length);
-    final backedUp =
-        _backupService?.enabled == true && _backupService?.hasDirectory == true;
+    final service = _backupService;
+    final backedUp = service?.enabled == true && service?.hasDirectory == true;
     final confirmed = await _confirmClear(
       context,
       title: strings.clearLogbookTitle,
@@ -475,13 +475,14 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
       l10n: l10n,
       accountScoped: true,
     );
-    if (!confirmed || !session.isCurrent(scope)) return;
+    if (!confirmed || !context.mounted || !session.isCurrent(scope)) return;
     try {
-      if (!session.isCurrent(scope)) return;
-      if (_backupService != null) {
-        await _backupService!.clearLogbookMain();
-      } else {
-        await database.clearAll();
+      if (service != null) {
+        await service.clearLogbookMain(
+          confirmation: (scope: scope, backedUp: backedUp, tables: tables),
+        );
+      } else if (!await database.clearAllIfSnapshotMatches(tables)) {
+        throw StateError('Game data changed during cleanup; please retry');
       }
     } catch (error) {
       debugPrint('Logbook cleanup failed: $error');
@@ -533,8 +534,8 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
       return;
     }
     if (!context.mounted || !session.isCurrent(scope)) return;
-    final backedUp =
-        _backupService?.enabled == true && _backupService?.hasDirectory == true;
+    final service = _backupService;
+    final backedUp = service?.enabled == true && service?.hasDirectory == true;
     final confirmed = await _confirmClear(
       context,
       title: strings.clearCompositionTitle,
@@ -545,12 +546,22 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
       l10n: l10n,
       accountScoped: true,
     );
-    if (!confirmed || !session.isCurrent(scope)) return;
+    if (!confirmed || !context.mounted || !session.isCurrent(scope)) return;
     try {
-      if (!session.isCurrent(scope)) return;
-      final removed = _backupService != null
-          ? await _backupService!.clearCompositionMain()
-          : await store.clearAll(scope.memberId);
+      final removed = service != null
+          ? await service.clearCompositionMain(
+              confirmation: (
+                scope: scope,
+                backedUp: backedUp,
+                records: records,
+              ),
+            )
+          : await store.clearAllIfSnapshotMatches(scope.memberId, records);
+      if (removed == null) {
+        throw StateError(
+          'Composition records changed during cleanup; please retry',
+        );
+      }
       if (context.mounted && session.isCurrent(scope)) {
         TopNotice.show(
           context,

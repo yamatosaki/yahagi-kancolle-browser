@@ -1837,13 +1837,34 @@ final class RecordBackupService extends ChangeNotifier {
   /// A verified backup snapshot is compared with the live database inside a
   /// single SQLite transaction before deletion. Retry if the game wrote in
   /// the interval; continuous writes eventually reject cleanup safely.
-  Future<void> clearLogbookMain() async {
-    final scope = session.current;
+  // Interactive cleanup is limited to the snapshot the user confirmed.
+  // Sync-backed callers without a dialog may retry with a newer backup.
+  Future<void> clearLogbookMain({
+    ({
+      AccountScope scope,
+      bool backedUp,
+      Map<String, List<Map<String, Object?>>> tables,
+    })?
+    confirmation,
+  }) async {
+    final scope = confirmation?.scope ?? session.current;
     await start();
     if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
+    const changed = 'Game data changed during cleanup; please retry';
+    if (confirmation != null &&
+        confirmation.backedUp != (_enabled && _hasDirectory)) {
+      throw StateError(changed);
+    }
     if (!_enabled || !_hasDirectory) {
-      await databaseFor(scope.memberId).clearAll();
+      final database = databaseFor(scope.memberId);
+      if (confirmation == null) {
+        await database.clearAll();
+      } else if (!await database.clearAllIfSnapshotMatches(
+        confirmation.tables,
+      )) {
+        throw StateError(changed);
+      }
       return;
     }
     await _enqueue(() async {
@@ -1852,23 +1873,44 @@ final class RecordBackupService extends ChangeNotifier {
         final source = _BackupSourceSnapshot();
         await _syncFor(scope.memberId, sourceSnapshot: source);
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
+        if (confirmation != null &&
+            !_sameTables(source.tables!, confirmation.tables)) {
+          throw StateError(changed);
+        }
         if (await databaseFor(
           scope.memberId,
         ).clearAllIfSnapshotMatches(source.tables!)) {
           return;
         }
+        if (confirmation != null) break;
       }
-      throw StateError('Game data changed during cleanup; please retry');
+      throw StateError(changed);
     });
   }
 
-  Future<int> clearCompositionMain() async {
-    final scope = session.current;
+  Future<int> clearCompositionMain({
+    ({AccountScope scope, bool backedUp, List<CompositionRecord> records})?
+    confirmation,
+  }) async {
+    final scope = confirmation?.scope ?? session.current;
     await start();
     if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
+    const changed = 'Composition records changed during cleanup; please retry';
+    if (confirmation != null &&
+        confirmation.backedUp != (_enabled && _hasDirectory)) {
+      throw StateError(changed);
+    }
     if (!_enabled || !_hasDirectory) {
-      return compositionStore.clearAll(scope.memberId);
+      if (confirmation == null) {
+        return compositionStore.clearAll(scope.memberId);
+      }
+      final removed = await compositionStore.clearAllIfSnapshotMatches(
+        scope.memberId,
+        confirmation.records,
+      );
+      if (removed == null) throw StateError(changed);
+      return removed;
     }
     return _enqueue(() async {
       for (var attempt = 0; attempt < 3; attempt++) {
@@ -1876,6 +1918,10 @@ final class RecordBackupService extends ChangeNotifier {
         final source = _BackupSourceSnapshot();
         await _syncFor(scope.memberId, sourceSnapshot: source);
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
+        if (confirmation != null &&
+            !_sameCompositions(source.compositions!, confirmation.records)) {
+          throw StateError(changed);
+        }
         // The archive cannot reconstruct older image-only records. Never
         // delete them as part of a sync-backed cleanup.
         if (source.compositions!.any((record) => record.snapshotJson == null)) {
@@ -1886,10 +1932,9 @@ final class RecordBackupService extends ChangeNotifier {
           source.compositions!,
         );
         if (removed != null) return removed;
+        if (confirmation != null) break;
       }
-      throw StateError(
-        'Composition records changed during cleanup; please retry',
-      );
+      throw StateError(changed);
     });
   }
 

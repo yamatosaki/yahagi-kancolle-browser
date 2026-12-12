@@ -90,6 +90,72 @@ void main() {
     },
   );
 
+  testWidgets('clearing logs rechecks the snapshot shown in the confirmation', (
+    tester,
+  ) async {
+    final session = AccountSession(initialMemberId: 87003);
+    final db = LogbookDatabase.forAccount(87003);
+    final capture = await CaptureModeController.load(_MemoryCaptureModeStore());
+    final browser = GameBrowserController();
+    final gameCapture = GameCaptureController();
+    final prototype = PrototypeStatusController();
+    final game = GameStateController(accountSession: session);
+    addTearDown(session.dispose);
+    addTearDown(db.close);
+    addTearDown(capture.dispose);
+    addTearDown(browser.dispose);
+    addTearDown(gameCapture.dispose);
+    addTearDown(prototype.dispose);
+    addTearDown(game.dispose);
+    Future<void> write(int tick) async {
+      await tester.runAsync(
+        () => db.insertRetirementRecord(
+          timestamp: tick,
+          type: '解体',
+          shipType: '驱逐舰',
+          shipName: 'record-$tick',
+          level: 1,
+        ),
+      );
+    }
+
+    await write(1);
+    await tester.pumpWidget(
+      withTopNotice(
+        DataSettingsPage(
+          captureModeController: capture,
+          browserController: browser,
+          gameCaptureController: gameCapture,
+          prototypeStatusController: prototype,
+          gameStateController: game,
+        ),
+      ),
+    );
+    final clear = find.byKey(const Key('settings-clear-logbook'));
+    await tester.ensureVisible(clear);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 条本机航海日志'), findsOneWidget);
+    await write(2);
+    await tester.tap(find.text('确定清除'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      expect(
+        (await db.getRetirementRecords()).map((r) => r['ship_name']),
+        unorderedEquals(['record-1', 'record-2']),
+      );
+    });
+    expect(find.textContaining('清理期间游戏数据发生变化'), findsOneWidget);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 条本机航海日志'), findsOneWidget);
+    await tester.tap(find.text('确定清除'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      expect(await db.getRetirementRecords(), isEmpty);
+    });
+  });
+
   testWidgets(
     'data settings retain ordered cleanup and relocate runtime and account actions',
     (tester) async {
