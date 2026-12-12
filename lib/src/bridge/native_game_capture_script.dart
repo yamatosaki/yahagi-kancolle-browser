@@ -70,11 +70,27 @@ String buildNativeGameCaptureScript() {
     return value;
   };
 
+  // URLSearchParams also accepts arbitrary text as a key. Keep opaque bodies
+  // out of the bridge and quest pagination, including raw multipart sections.
+  const formTextParams = (body) => {
+    if (body.indexOf('=') < 1 ||
+        body.includes(String.fromCharCode(10)) ||
+        body.includes(String.fromCharCode(13))) return null;
+    const params = new URLSearchParams(body);
+    for (const key of params.keys()) {
+      const name = key.endsWith('[]') ? key.slice(0, -2) : key;
+      if (!name || /[^a-zA-Z0-9_.-]/.test(name)) return null;
+    }
+    return params;
+  };
+
   const parseRequestParams = (body) => {
     const output = {};
     try {
       if (typeof body === 'string') {
-        for (const [key, value] of new URLSearchParams(body).entries()) {
+        const params = formTextParams(body);
+        if (params === null) return output;
+        for (const [key, value] of params.entries()) {
           if (!sensitiveKeys.has(key)) output[key] = value;
         }
       } else if (
@@ -158,7 +174,7 @@ String buildNativeGameCaptureScript() {
 
   const requestBodyParams = (body) => {
     try {
-      if (typeof body === 'string') return new URLSearchParams(body);
+      if (typeof body === 'string') return formTextParams(body);
       if (
         typeof URLSearchParams !== 'undefined' &&
         body instanceof URLSearchParams
@@ -331,11 +347,23 @@ String buildNativeGameCaptureScript() {
         if (path !== null) {
           method = (init && init.method) || (isRequest ? input.method : 'GET');
           const requestBody = init ? init.body : null;
-          requestBodyPromise = requestBody !== null && requestBody !== undefined
-            ? Promise.resolve(snapshotRequestBody(requestBody))
-            : isRequest
-              ? input.clone().text().catch(() => null)
-              : Promise.resolve(null);
+          if (requestBody !== null && requestBody !== undefined) {
+            requestBodyPromise = Promise.resolve(snapshotRequestBody(requestBody));
+          } else if (isRequest) {
+            requestBodyPromise = Promise.resolve(null);
+            const type = (input.headers.get('content-type') || '')
+              .split(';', 1)[0].trim().toLowerCase();
+            if (type === 'multipart/form-data') {
+              // Do not decode file bytes or boundary text as URL parameters.
+              requestBodyPromise = input.clone().formData()
+                .then(requestBodyParams).catch(() => null);
+            } else if (!type || type === 'application/x-www-form-urlencoded' ||
+                       type === 'text/plain') {
+              requestBodyPromise = input.clone().text().catch(() => null);
+            }
+          } else {
+            requestBodyPromise = Promise.resolve(null);
+          }
         }
       } catch (_) {
         // A consumed Request can throw on clone. Leave rejection to fetch.

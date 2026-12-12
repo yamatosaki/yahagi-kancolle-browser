@@ -63,6 +63,49 @@ function create({fetch = async () => new Response('ok')} = {}) {
 
 const captures = messages => messages.map(m => [m.path, m.requestParams.api_deck_id]);
 
+test('a multipart Request keeps only form text and leaves the original stream intact', async () => {
+  const form = new FormData();
+  form.set('api_deck_id', '3');
+  form.set('api_token', 'private-marker');
+  form.set('api_starttime', 'time-marker');
+  form.set('attachment', new Blob(['file-marker']), 'file.txt');
+  const input = new Request('https://example.invalid' + battle, {method: 'POST', body: form});
+  const {ctx, messages} = create({fetch: async request => {
+    const original = await request.formData();
+    assert.equal(original.get('api_deck_id'), '3');
+    assert.equal(await original.get('attachment').text(), 'file-marker');
+    return new Response('ok');
+  }});
+  assert.equal(await (await ctx.fetch(input)).text(), 'ok');
+  for (let i = 0; i < 100 && !messages.length; i++) await new Promise(setImmediate);
+  assert.deepEqual(messages.map(m => m.requestParams), [{api_deck_id: '3'}]);
+});
+
+for (const mode of ['request', 'fetch', 'xhr']) {
+  test(mode + ' excludes non-form payloads from request metadata', async () => {
+    for (const body of [
+      JSON.stringify({api_token: 'private-marker', api_starttime: 'time-marker'}),
+      'ordinary text containing a private-marker',
+      '--boundary\r\nContent-Disposition: form-data; name="api_token"\r\n\r\nprivate-marker\r\n--boundary--',
+    ]) {
+      const {ctx, messages, x} = create();
+      if (mode === 'xhr') {
+        x.open('POST', battle);
+        x.send(body);
+        x.finish();
+      } else {
+        const init = {method: 'POST', body};
+        const response = mode === 'request'
+          ? await ctx.fetch(new Request('https://example.invalid' + battle, init))
+          : await ctx.fetch(battle, init);
+        assert.equal(await response.text(), 'ok');
+      }
+      for (let i = 0; i < 100 && !messages.length; i++) await new Promise(setImmediate);
+      assert.deepEqual(messages.map(m => m.requestParams), [{}]);
+    }
+  });
+}
+
 test('a failed duplicate send cannot publish a second response or replace its parameters', () => {
   const {x, messages} = create();
   x.open('POST', battle);
