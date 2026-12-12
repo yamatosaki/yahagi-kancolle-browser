@@ -243,6 +243,7 @@ class GameModLibrary @JvmOverloads constructor(
             val current = if (candidate.zip) hashFile(candidate.sourcePath, MAX_ARCHIVE) else hashTree(candidate.sourcePath)
             if (current != candidate.sourceHash) fail("library_changed", "预览后魔改文件发生变化，请重新扫描。")
             if (candidate.zip) candidate.replaced?.let(::verifyReplacement)
+            else verifyDirectoryMarker(candidate)
             progress?.update(completedPackages = index + 1)
         }
         val results = mutableListOf<GameModLibraryCandidate>()
@@ -250,6 +251,7 @@ class GameModLibrary @JvmOverloads constructor(
             progress?.startPackage("save", candidate.record.name, index, prepared.size)
             val record = if (candidate.zip) saveTree(candidate.record, candidate.tree, candidate.replaced) else {
                 ensureMediaMarker(candidate.record.path)
+                verifyDirectoryMarker(candidate)
                 writeMarker(candidate.record)
                 updateRecord(candidate.record)
                 candidate.record
@@ -470,6 +472,14 @@ class GameModLibrary @JvmOverloads constructor(
 
     private fun markerHash(path: String): String? =
         if (store.list(path).any { it.name == MARKER }) hashFile("$path/$MARKER", MAX_METADATA) else null
+
+    // Directory fingerprints exclude the ownership marker. Recheck it before any
+    // package is committed, and again after provider IO immediately before writing.
+    private fun verifyDirectoryMarker(candidate: Prepared) {
+        if (markerHash(candidate.sourcePath) != candidate.replaced?.markerHash) {
+            fail("library_changed", "预览后魔改包标记发生变化，请重新扫描。")
+        }
+    }
 
     private fun verifyReplacement(snapshot: TreeSnapshot) {
         val unchanged = runCatching {
