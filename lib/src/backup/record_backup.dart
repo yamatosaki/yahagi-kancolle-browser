@@ -46,8 +46,10 @@ final class SharedPreferencesRecordBackupEnabledStore
   static const key = 'record_backup_enabled';
 
   @override
+  // Unexpected storage types are not an opt-in. Startup must still examine
+  // restore journals, even when automatic backup is disabled.
   Future<bool> load() async =>
-      (await SharedPreferences.getInstance()).getBool(key) ?? false;
+      (await SharedPreferences.getInstance()).get(key) == true;
 
   @override
   Future<void> save(bool enabled) async {
