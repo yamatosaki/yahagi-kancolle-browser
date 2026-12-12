@@ -1,5 +1,7 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'diagnostic_platform_port.dart';
 import 'diagnostic_privacy_policy.dart';
@@ -67,31 +69,11 @@ final class DiagnosticExportService {
     final file = File('${exportDirectory.path}${Platform.pathSeparator}$name');
     try {
       final device = await platform.deviceSnapshot();
-      _policy.validateRecord(device.toJson());
-      final records = <Map<String, Object?>>[];
-      var estimatedBytes = 2048;
-      await for (final record in storage.readRecords(newestFirst: true)) {
-        final encodedBytes = utf8.encode(jsonEncode(record)).length + 1;
-        if (estimatedBytes + encodedBytes > maxExportBytes - 1024) break;
-        records.add(record);
-        estimatedBytes += encodedBytes;
-      }
-      records.sort(
-        (first, second) => (first['occurredAt'] as String).compareTo(
-          second['occurredAt'] as String,
-        ),
-      );
-      final document = <String, Object?>{
+      await _writeExport(file, <String, Object?>{
         'formatVersion': 1,
         'exportedAt': now.toUtc().toIso8601String(),
         'application': <String, Object?>{'version': appVersion},
         'device': device.toJson(),
-        'retention': <String, Object?>{
-          'maxDays': 7,
-          'maxBytes': 10 * 1024 * 1024,
-          'truncated': estimatedBytes >= maxExportBytes - 1024,
-        },
-        'records': records,
         'privacy': <String, Object?>{
           'loginSecretsIncluded': false,
           'sessionDataIncluded': false,
@@ -99,8 +81,7 @@ final class DiagnosticExportService {
           'screenshotsIncluded': false,
           'automaticUpload': false,
         },
-      };
-      await file.writeAsString(jsonEncode(document), flush: true);
+      });
       if (await file.length() > maxExportBytes) {
         throw const DiagnosticExportPrivacyException();
       }
@@ -113,6 +94,75 @@ final class DiagnosticExportService {
       if (await file.exists()) await file.delete();
       rethrow;
     }
+  }
+
+  Future<void> _writeExport(File file, Map<String, Object?> metadata) async {
+    _policy.validateRecord(metadata);
+    Uint8List prefix(bool truncated) {
+      final json = jsonEncode({
+        ...metadata,
+        'retention': {
+          'maxDays': storage.retention.inDays,
+          'maxBytes': storage.maxTotalBytes,
+          'truncated': truncated,
+        },
+      });
+      return utf8.encode('${json.substring(0, json.length - 1)},"records":[');
+    }
+
+    // Store only the encoded samples that fit. Events may arrive out of
+    // timestamp order, and equal timestamps must keep their original order.
+    final samples = SplayTreeSet<({int at, int order, Uint8List bytes})>((
+      a,
+      b,
+    ) {
+      final byTime = a.at.compareTo(b.at);
+      return byTime != 0 ? byTime : a.order.compareTo(b.order);
+    });
+    var header = prefix(false);
+    final footer = utf8.encode(']}');
+    var size = header.length + footer.length;
+    var truncated = false;
+    var order = 0;
+    await for (final record in storage.readRecords()) {
+      if (record['type'] == 'kanxy') {
+        // Keep the native status allowlist in force even if this sample
+        // will not fit into the final document.
+        _policy.validateExportDocument({
+          'records': [record],
+        });
+      }
+      final timestamp = record['occurredAt'];
+      final at = timestamp is String ? DateTime.tryParse(timestamp) : null;
+      if (at == null) throw const DiagnosticExportPrivacyException();
+      final bytes = utf8.encode(jsonEncode(record));
+      size += bytes.length + (samples.isEmpty ? 0 : 1);
+      samples.add((
+        at: at.microsecondsSinceEpoch,
+        order: order++,
+        bytes: bytes,
+      ));
+      while (size > maxExportBytes && samples.isNotEmpty) {
+        final oldest = samples.first;
+        samples.remove(oldest);
+        size -= oldest.bytes.length + (samples.isEmpty ? 0 : 1);
+        if (!truncated) {
+          truncated = true;
+          size -= header.length;
+          header = prefix(true);
+          size += header.length;
+        }
+      }
+    }
+    if (size > maxExportBytes) throw const DiagnosticExportPrivacyException();
+    final document = BytesBuilder(copy: false)..add(header);
+    final comma = utf8.encode(',');
+    for (final sample in samples) {
+      if (document.length > header.length) document.add(comma);
+      document.add(sample.bytes);
+    }
+    document.add(footer);
+    await file.writeAsBytes(document.takeBytes(), flush: true);
   }
 
   Future<void> _audit(File file) async {
