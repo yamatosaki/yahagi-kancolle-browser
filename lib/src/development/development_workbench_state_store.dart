@@ -131,7 +131,9 @@ final class SharedPreferencesDevelopmentWorkbenchStateStore
     if (!scope.isKnown) return null;
     final latest = _latestStates[scope.memberId];
     if (latest != null) return latest;
-    await _pendingSave;
+    // The original save caller still receives any write error. This read
+    // needs the queue to settle, not another member's write to succeed.
+    await _pendingSave.onError((Object error, StackTrace stackTrace) {});
     if (_latestStates[scope.memberId] case final latest?) return latest;
     final preferences = await SharedPreferences.getInstance();
     final encoded = preferences.getString(scope.key(key));
