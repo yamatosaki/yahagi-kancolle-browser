@@ -4,8 +4,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../account/account_session.dart';
 import 'development_dataset.dart';
 import 'development_name_labels.dart';
+import 'development_picker_dialogs.dart';
 
 class DevelopmentSecretaryPoolGroup {
   const DevelopmentSecretaryPoolGroup({
@@ -40,6 +42,7 @@ List<DevelopmentSecretaryPoolGroup> groupDevelopmentSecretaryPools(
 class DevelopmentSecretaryPicker extends StatelessWidget {
   const DevelopmentSecretaryPicker({
     super.key,
+    this.dialogs,
     required this.pools,
     required this.selectedPoolKey,
     required this.locale,
@@ -56,6 +59,7 @@ class DevelopmentSecretaryPicker extends StatelessWidget {
   final String dialogTitle;
   final String otherLabel;
   final ValueChanged<String> onSelected;
+  final DevelopmentPickerDialogs? dialogs;
 
   @override
   Widget build(BuildContext context) {
@@ -77,8 +81,9 @@ class DevelopmentSecretaryPicker extends StatelessWidget {
       onPressed: pools.isEmpty
           ? null
           : () async {
-              final key = await showDialog<String>(
-                barrierDismissible: false,
+              final owner =
+                  dialogs ?? DevelopmentPickerDialogs(AccountSession.shared);
+              final key = await owner.show<String>(
                 context: context,
                 builder: (context) => _DevelopmentSecretaryPickerDialog(
                   groups: groupDevelopmentSecretaryPools(
@@ -92,7 +97,9 @@ class DevelopmentSecretaryPicker extends StatelessWidget {
                   otherLabel: otherLabel,
                 ),
               );
-              if (key != null) onSelected(key);
+              if (key != null && context.mounted && owner.isCurrent) {
+                onSelected(key);
+              }
             },
       child: Row(
         children: [

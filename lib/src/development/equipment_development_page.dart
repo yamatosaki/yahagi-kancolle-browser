@@ -12,6 +12,7 @@ import '../widgets/top_notice.dart';
 import 'development_equipment_picker.dart';
 import 'development_name_labels.dart';
 import 'development_output_table.dart';
+import 'development_picker_dialogs.dart';
 import 'development_pool_matcher.dart';
 import 'development_recipe_table.dart';
 import 'development_repository.dart';
@@ -48,6 +49,7 @@ class EquipmentDevelopmentPage extends StatefulWidget {
 class _EquipmentDevelopmentPageState extends State<EquipmentDevelopmentPage> {
   late final EquipmentDevelopmentController controller;
   late final bool _ownedController;
+  late DevelopmentPickerDialogs _dialogs;
 
   @override
   void initState() {
@@ -67,6 +69,7 @@ class _EquipmentDevelopmentPageState extends State<EquipmentDevelopmentPage> {
     if (widget.mode != null) {
       controller.setMode(widget.mode!);
     }
+    _dialogs = DevelopmentPickerDialogs(controller.accountSession);
     controller.addListener(_refresh);
     if (_ownedController) {
       controller.initialize(widget.state);
@@ -86,6 +89,7 @@ class _EquipmentDevelopmentPageState extends State<EquipmentDevelopmentPage> {
 
   @override
   void dispose() {
+    _dialogs.dispose();
     controller.removeListener(_refresh);
     if (_ownedController) {
       controller.dispose();
@@ -94,6 +98,10 @@ class _EquipmentDevelopmentPageState extends State<EquipmentDevelopmentPage> {
   }
 
   void _refresh() {
+    if (!_dialogs.isCurrent) {
+      _dialogs.dispose();
+      _dialogs = DevelopmentPickerDialogs(controller.accountSession);
+    }
     if (widget.mode != null && controller.mode != widget.mode) {
       controller.setMode(widget.mode!);
     }
@@ -153,8 +161,20 @@ class _EquipmentDevelopmentPageState extends State<EquipmentDevelopmentPage> {
         index: activeMode.index,
         sizing: StackFit.expand,
         children: [
-          workbench(_CalculatorBody(controller: controller, locale: locale)),
-          workbench(_FormulaBody(controller: controller, locale: locale)),
+          workbench(
+            _CalculatorBody(
+              controller: controller,
+              locale: locale,
+              dialogs: _dialogs,
+            ),
+          ),
+          workbench(
+            _FormulaBody(
+              controller: controller,
+              locale: locale,
+              dialogs: _dialogs,
+            ),
+          ),
         ],
       ),
     );
@@ -162,7 +182,13 @@ class _EquipmentDevelopmentPageState extends State<EquipmentDevelopmentPage> {
 }
 
 class _CalculatorBody extends StatelessWidget {
-  const _CalculatorBody({required this.controller, required this.locale});
+  const _CalculatorBody({
+    required this.controller,
+    required this.locale,
+    required this.dialogs,
+  });
+
+  final DevelopmentPickerDialogs dialogs;
 
   final EquipmentDevelopmentController controller;
   final Locale locale;
@@ -182,6 +208,7 @@ class _CalculatorBody extends StatelessWidget {
             SizedBox(
               width: 310,
               child: DevelopmentSecretaryPicker(
+                dialogs: dialogs,
                 pools: pools,
                 selectedPoolKey: controller.selectedPoolKey,
                 locale: locale,
@@ -277,7 +304,13 @@ class _CalculatorBody extends StatelessWidget {
 }
 
 class _FormulaBody extends StatelessWidget {
-  const _FormulaBody({required this.controller, required this.locale});
+  const _FormulaBody({
+    required this.controller,
+    required this.locale,
+    required this.dialogs,
+  });
+
+  final DevelopmentPickerDialogs dialogs;
 
   final EquipmentDevelopmentController controller;
   final Locale locale;
@@ -297,7 +330,7 @@ class _FormulaBody extends StatelessWidget {
             OutlinedButton.icon(
               key: const Key('development-open-target-picker'),
               onPressed: () =>
-                  showDevelopmentEquipmentPicker(context, controller),
+                  showDevelopmentEquipmentPicker(context, controller, dialogs),
               icon: const Icon(Icons.add_circle_outline, size: 18),
               label: Text(
                 controller.targets.isEmpty

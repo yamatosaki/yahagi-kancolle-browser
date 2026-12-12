@@ -9,20 +9,24 @@ import '../fleet/equipment_type_icon.dart';
 import '../localization/game_name_localizations.dart';
 import 'development_dataset.dart';
 import 'development_name_labels.dart';
+import 'development_picker_dialogs.dart';
 import 'equipment_development_controller.dart';
 
 Future<void> showDevelopmentEquipmentPicker(
   BuildContext context,
-  EquipmentDevelopmentController controller,
-) => showDialog<void>(
-  barrierDismissible: false,
-  context: context,
-  builder: (dialogContext) => AnimatedBuilder(
-    animation: controller,
-    builder: (context, _) =>
-        _DevelopmentEquipmentPicker(controller: controller),
-  ),
-);
+  EquipmentDevelopmentController controller, [
+  DevelopmentPickerDialogs? owner,
+]) {
+  final dialogs = owner ?? DevelopmentPickerDialogs(controller.accountSession);
+  return dialogs.show<void>(
+    context: context,
+    builder: (dialogContext) => AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) =>
+          _DevelopmentEquipmentPicker(controller: controller, dialogs: dialogs),
+    ),
+  );
+}
 
 class _EquipmentTypeGroup {
   const _EquipmentTypeGroup(this.key, this.typeIds);
@@ -32,7 +36,12 @@ class _EquipmentTypeGroup {
 }
 
 class _DevelopmentEquipmentPicker extends StatefulWidget {
-  const _DevelopmentEquipmentPicker({required this.controller});
+  const _DevelopmentEquipmentPicker({
+    required this.controller,
+    required this.dialogs,
+  });
+
+  final DevelopmentPickerDialogs dialogs;
 
   final EquipmentDevelopmentController controller;
 
@@ -146,7 +155,7 @@ class _DevelopmentEquipmentPickerState
         clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
-            _DialogHeader(controller: controller),
+            _DialogHeader(controller: controller, dialogs: widget.dialogs),
             Divider(height: 1, color: appColor(context, Color(0xff385064))),
             Expanded(
               child: Row(
@@ -219,8 +228,11 @@ class _DevelopmentEquipmentPickerState
                             child: InputChip(
                               label: Text(controller.equipmentSearch),
                               avatar: const Icon(Icons.search, size: 16),
-                              onDeleted: () =>
-                                  controller.setEquipmentSearch(''),
+                              onDeleted: () {
+                                if (mounted && widget.dialogs.isCurrent) {
+                                  controller.setEquipmentSearch('');
+                                }
+                              },
                             ),
                           ),
                         Expanded(
@@ -247,6 +259,7 @@ class _DevelopmentEquipmentPickerState
                                   itemBuilder: (context, index) =>
                                       _EquipmentOption(
                                         controller: controller,
+                                        dialogs: widget.dialogs,
                                         equipment: equipment[index],
                                       ),
                                 ),
@@ -265,7 +278,9 @@ class _DevelopmentEquipmentPickerState
 }
 
 class _DialogHeader extends StatelessWidget {
-  const _DialogHeader({required this.controller});
+  const _DialogHeader({required this.controller, required this.dialogs});
+
+  final DevelopmentPickerDialogs dialogs;
 
   final EquipmentDevelopmentController controller;
 
@@ -313,7 +328,7 @@ class _DialogHeader extends StatelessWidget {
           IconButton.filledTonal(
             key: const Key('development-search-button'),
             tooltip: l10n.developmentSearchEquipment,
-            onPressed: () => _showSearchDialog(context, controller),
+            onPressed: () => _showSearchDialog(context, controller, dialogs),
             icon: const Icon(Icons.search, size: 20),
           ),
           const SizedBox(width: 4),
@@ -330,7 +345,13 @@ class _DialogHeader extends StatelessWidget {
 }
 
 class _EquipmentOption extends StatelessWidget {
-  const _EquipmentOption({required this.controller, required this.equipment});
+  const _EquipmentOption({
+    required this.controller,
+    required this.equipment,
+    required this.dialogs,
+  });
+
+  final DevelopmentPickerDialogs dialogs;
 
   final EquipmentDevelopmentController controller;
   final DevelopmentEquipmentRecord equipment;
@@ -349,7 +370,13 @@ class _EquipmentOption extends StatelessWidget {
       child: InkWell(
         key: Key('development-equipment-${equipment.id}'),
         borderRadius: BorderRadius.circular(7),
-        onTap: enabled ? () => controller.toggleTarget(equipment.id) : null,
+        onTap: enabled
+            ? () {
+                if (context.mounted && dialogs.isCurrent) {
+                  controller.toggleTarget(equipment.id);
+                }
+              }
+            : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
@@ -403,14 +430,16 @@ class _EquipmentOption extends StatelessWidget {
 Future<void> _showSearchDialog(
   BuildContext context,
   EquipmentDevelopmentController controller,
+  DevelopmentPickerDialogs dialogs,
 ) async {
-  final value = await showDialog<String>(
-    barrierDismissible: false,
+  final value = await dialogs.show<String>(
     context: context,
     builder: (context) =>
         _DevelopmentSearchDialog(initialValue: controller.equipmentSearch),
   );
-  if (value != null) controller.setEquipmentSearch(value.trim());
+  if (value != null && context.mounted && dialogs.isCurrent) {
+    controller.setEquipmentSearch(value.trim());
+  }
 }
 
 class _DevelopmentSearchDialog extends StatefulWidget {
