@@ -7,6 +7,7 @@ import '../capture/capture_mode_controller.dart';
 import '../capture/game_capture_controller.dart';
 import '../diagnostics/diagnostic_controller.dart';
 import '../prototype_status_controller.dart';
+import '../widgets/top_notice.dart';
 import 'about_dialog.dart';
 import 'diagnostic_user_section.dart';
 import 'diagnostics_section.dart';
@@ -92,7 +93,18 @@ class AboutSupportSettingsPage extends StatelessWidget with SettingsUIHelpers {
                 title: l10n.diagnosticLoggingTitle,
                 subtitle: l10n.diagnosticLoggingDesc,
                 value: diagnostics.enabled,
-                onChanged: diagnostics.setEnabled,
+                onChanged: (value) async {
+                  try {
+                    await diagnostics.setEnabled(value);
+                  } catch (_) {
+                    if (!context.mounted) return;
+                    TopNotice.show(
+                      context,
+                      message: l10n.diagnosticLoggingSaveFailed,
+                      tone: TopNoticeTone.error,
+                    );
+                  }
+                },
               ),
             ),
             const Divider(height: 1),

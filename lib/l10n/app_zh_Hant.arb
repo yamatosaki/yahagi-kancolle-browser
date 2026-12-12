@@ -100,6 +100,7 @@
   "diagnosticLoggingSection": "用戶端診斷日誌",
   "diagnosticLoggingTitle": "記錄用戶端診斷日誌",
   "diagnosticLoggingDesc": "僅記錄效能和錯誤摘要，不包含帳號、密碼或登入憑據",
+  "diagnosticLoggingSaveFailed": "診斷記錄設定儲存失敗，請檢查目前的記錄狀態並重試。",
   "telemetryAnonymousStatsTitle": "匿名裝置與使用統計",
   "telemetrySaveFailed": "設定儲存失敗，目前已停止統計。重新啟動後設定可能還原，請重試儲存。",
   "telemetryRetrySave": "重試儲存統計設定",

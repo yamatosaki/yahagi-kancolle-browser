@@ -296,6 +296,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticLoggingDesc => '仅记录性能和错误摘要，不包含账号、密码或登录凭据';
 
   @override
+  String get diagnosticLoggingSaveFailed => '诊断日志设置保存失败，请检查当前记录状态并重试。';
+
+  @override
   String get telemetryAnonymousStatsTitle => '匿名设备与使用统计';
 
   @override
@@ -4846,6 +4849,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get diagnosticLoggingDesc => '僅記錄效能和錯誤摘要，不包含帳號、密碼或登入憑據';
+
+  @override
+  String get diagnosticLoggingSaveFailed => '診斷記錄設定儲存失敗，請檢查目前的記錄狀態並重試。';
 
   @override
   String get telemetryAnonymousStatsTitle => '匿名裝置與使用統計';

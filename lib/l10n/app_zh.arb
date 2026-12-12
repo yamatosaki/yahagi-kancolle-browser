@@ -100,6 +100,7 @@
   "diagnosticLoggingSection": "客户端诊断日志",
   "diagnosticLoggingTitle": "记录客户端诊断日志",
   "diagnosticLoggingDesc": "仅记录性能和错误摘要，不包含账号、密码或登录凭据",
+  "diagnosticLoggingSaveFailed": "诊断日志设置保存失败，请检查当前记录状态并重试。",
   "telemetryAnonymousStatsTitle": "匿名设备与使用统计",
   "telemetrySaveFailed": "设置保存失败，当前已停止统计。重启后设置可能恢复，请重试保存。",
   "telemetryRetrySave": "重试保存统计设置",

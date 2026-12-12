@@ -301,6 +301,10 @@ class AppLocalizationsJa extends AppLocalizations {
       '性能とエラーの概要のみを記録し、アカウント、パスワード、ログイン情報は含みません';
 
   @override
+  String get diagnosticLoggingSaveFailed =>
+      '診断ログの設定を保存できませんでした。記録状態を確認してから、もう一度お試しください。';
+
+  @override
   String get telemetryAnonymousStatsTitle => '匿名の端末および利用統計';
 
   @override

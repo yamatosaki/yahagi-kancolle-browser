@@ -100,6 +100,7 @@
   "diagnosticLoggingSection": "クライアント診断ログ",
   "diagnosticLoggingTitle": "クライアント診断ログを記録",
   "diagnosticLoggingDesc": "性能とエラーの概要のみを記録し、アカウント、パスワード、ログイン情報は含みません",
+  "diagnosticLoggingSaveFailed": "診断ログの設定を保存できませんでした。記録状態を確認してから、もう一度お試しください。",
   "telemetryAnonymousStatsTitle": "匿名の端末および利用統計",
   "telemetrySaveFailed": "設定を保存できなかったため、統計を停止しています。再起動すると以前の設定に戻る可能性があります。保存を再試行してください。",
   "telemetryRetrySave": "統計設定の保存を再試行",

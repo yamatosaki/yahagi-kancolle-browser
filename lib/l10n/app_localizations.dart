@@ -637,6 +637,12 @@ abstract class AppLocalizations {
   /// **'仅记录性能和错误摘要，不包含账号、密码或登录凭据'**
   String get diagnosticLoggingDesc;
 
+  /// No description provided for @diagnosticLoggingSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'诊断日志设置保存失败，请检查当前记录状态并重试。'**
+  String get diagnosticLoggingSaveFailed;
+
   /// No description provided for @telemetryAnonymousStatsTitle.
   ///
   /// In zh, this message translates to:

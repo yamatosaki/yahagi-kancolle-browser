@@ -325,6 +325,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Records only performance and error summaries, without accounts, passwords, or login credentials';
 
   @override
+  String get diagnosticLoggingSaveFailed =>
+      'Could not save the diagnostic logging setting. Check the current logging status and try again.';
+
+  @override
   String get telemetryAnonymousStatsTitle =>
       'Anonymous device and usage statistics';
 

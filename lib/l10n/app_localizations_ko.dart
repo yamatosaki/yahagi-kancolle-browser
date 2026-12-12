@@ -306,6 +306,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '성능 및 오류 요약만 기록하며 계정, 비밀번호, 로그인 인증 정보는 포함하지 않습니다';
 
   @override
+  String get diagnosticLoggingSaveFailed =>
+      '진단 로그 설정을 저장하지 못했습니다. 현재 기록 상태를 확인하고 다시 시도해 주세요.';
+
+  @override
   String get telemetryAnonymousStatsTitle => '익명 기기 및 사용 통계';
 
   @override
