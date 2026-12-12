@@ -65,6 +65,8 @@ class ImprovementDatasetUpdateSection extends StatelessWidget {
   }
 
   Future<void> _check(BuildContext context) async {
+    // A second tap can arrive before the disabled button is rebuilt.
+    if (controller.isCheckingUpdates) return;
     final before = controller.dataset.version.dataVersion;
     final result = await controller.checkForUpdates();
     if (!context.mounted) return;

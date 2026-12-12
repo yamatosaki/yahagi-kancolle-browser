@@ -70,29 +70,29 @@ class ImprovementPlannerController extends ChangeNotifier {
   Future<ImprovementUpdateResult> checkForUpdates() {
     final active = _activeUpdate;
     if (active != null) return active;
-    final future = _performUpdate();
+    // Even a missing client can finish synchronously. Clear the busy state
+    // only after the shared future has been assigned.
+    final future = _performUpdate().whenComplete(() {
+      _activeUpdate = null;
+      if (!_disposed) notifyListeners();
+    });
     _activeUpdate = future;
     notifyListeners();
     return future;
   }
 
   Future<ImprovementUpdateResult> _performUpdate() async {
-    try {
-      final updater = _updater;
-      final result = updater == null
-          ? const ImprovementUpdateFailed(
-              ImprovementUpdateFailure.network,
-              '更新服务未初始化',
-            )
-          : await updater.checkAndUpdate(_dataset);
-      if (result is ImprovementUpdated) _dataset = result.dataset;
-      lastUpdateResult = result;
-      lastCheckedAt = DateTime.now().toUtc();
-      return result;
-    } finally {
-      _activeUpdate = null;
-      notifyListeners();
-    }
+    final updater = _updater;
+    final result = updater == null
+        ? const ImprovementUpdateFailed(
+            ImprovementUpdateFailure.network,
+            '更新服务未初始化',
+          )
+        : await updater.checkAndUpdate(_dataset);
+    if (result is ImprovementUpdated) _dataset = result.dataset;
+    lastUpdateResult = result;
+    lastCheckedAt = DateTime.now().toUtc();
+    return result;
   }
 
   Future<void> loadFavorites() async {
