@@ -48,7 +48,7 @@ class SharedPreferencesSafetySettingsStore implements SafetySettingsStore {
   @override
   Future<BattleWarningMode> loadWarningMode() async {
     final prefs = await SharedPreferences.getInstance();
-    final value = prefs.getString(_modeKey);
+    final value = prefs.get(_modeKey);
     return BattleWarningMode.values.firstWhere(
       (e) => e.name == value,
       orElse: () => BattleWarningMode.confirm,
@@ -135,30 +135,31 @@ class SharedPreferencesSafetySettingsStore implements SafetySettingsStore {
   @override
   Future<BattleStatusEffectSettings> loadBattleStatusEffects() async {
     final prefs = await SharedPreferences.getInstance();
-    final legacyVibrationEnabled = prefs.getBool(_damageVibrationKey) ?? true;
+    // Only an explicit boolean false overrides the default for these switches.
+    final legacyVibrationEnabled = prefs.get(_damageVibrationKey) != false;
     return BattleStatusEffectSettings(
-      enabled: prefs.getBool(_statusEffectsEnabledKey) ?? true,
+      enabled: prefs.get(_statusEffectsEnabledKey) != false,
       displayScope: _enumByName(
         BattleEffectDisplayScope.values,
-        prefs.getString(_displayScopeKey),
+        prefs.get(_displayScopeKey),
         BattleEffectDisplayScope.all,
       ),
       damagePulseFilter: _enumByName(
         DamagePulseFilter.values,
-        prefs.getString(_damagePulseFilterKey),
+        prefs.get(_damagePulseFilterKey),
         DamagePulseFilter.all,
       ),
       damageVibrationFilter: _enumByName(
         DamageVibrationFilter.values,
-        prefs.getString(_damageVibrationFilterKey),
+        prefs.get(_damageVibrationFilterKey),
         legacyVibrationEnabled
             ? DamageVibrationFilter.all
             : DamageVibrationFilter.off,
       ),
       moraleSparkleMode: _enumByName(
         MoraleSparkleMode.values,
-        prefs.getString(_moraleSparkleModeKey),
-        (prefs.getBool(_moraleSparkleEnabledKey) ?? true)
+        prefs.get(_moraleSparkleModeKey),
+        prefs.get(_moraleSparkleEnabledKey) != false
             ? MoraleSparkleMode.blinking
             : MoraleSparkleMode.off,
       ),
@@ -245,7 +246,7 @@ class MemorySafetySettingsStore implements SafetySettingsStore {
   }
 }
 
-T _enumByName<T extends Enum>(List<T> values, String? name, T fallback) {
+T _enumByName<T extends Enum>(List<T> values, Object? name, T fallback) {
   for (final value in values) {
     if (value.name == name) {
       return value;
