@@ -173,6 +173,36 @@ void main() {
     );
   }
 
+  for (final settled in [false, true]) {
+    test(
+      'lost navigation cannot reuse an old enemy or turn a sortie into practice (settled=$settled)',
+      () async {
+        final h = _open();
+        h.pipeline.add(fixture.evt(1, fixture.start, fixture.navigation));
+        h.pipeline.add(fixture.evt(2, fixture.day, fixture.battleData));
+        if (settled) {
+          h.pipeline.add(fixture.evt(3, fixture.result, _rank));
+        }
+        await h.pipeline.idle;
+        h.pipeline.invalidateQueuedEvents();
+        h.battle.invalidateCaptureContinuity();
+        final stale = fixture.evt(4, fixture.day, fixture.battleData);
+        h.pipeline.add(stale);
+        h.pipeline.add(fixture.evt(5, fixture.day, _newOpponent));
+        h.pipeline.add(fixture.evt(6, fixture.result, _rank));
+        await h.pipeline.idle;
+        expect(h.pipeline.wasEventAccepted(stale), isFalse);
+        final record = h.battle.records.first.battle;
+        expect(record.enemyMain.single.masterId, 502);
+        expect(record.context.practice, isFalse);
+        expect(record.context.mapAreaId, 1);
+        expect(record.context.mapInfoNo, 1);
+        expect(record.context.node, 0);
+        expect(h.battle.isPredictionConfirmed, isFalse);
+      },
+    );
+  }
+
   // A gap makes the new node unknowable. No assertion on node number, rank,
   // persistent writes or quest counts until a reliable boundary is supplied.
   test('ST05 recovery policy probe: a fresh phase after a missed next '
