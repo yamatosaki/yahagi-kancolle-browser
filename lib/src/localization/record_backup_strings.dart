@@ -61,6 +61,15 @@ class RecordBackupStrings {
       return accountChanged;
     }
     if (message == 'Game account is not verified') return loginRequired;
+    if (message == 'Legacy compositions cannot be backed up') {
+      return _text(
+        '部分旧编成只有图片，无法备份。已保留全部本机编成记录。',
+        '部分舊編成只有圖片，無法備份。已保留全部本機編成記錄。',
+        '画像のみの旧編成はバックアップできません。端末の編成記録はすべて保持されました。',
+        '이미지만 있는 이전 편성은 백업할 수 없습니다. 기기의 편성 기록을 모두 유지했습니다.',
+        'Older image-only compositions cannot be backed up. All local compositions were kept.',
+      );
+    }
     final key = switch (message) {
       'Backup copy belongs to another account' ||
       'Current backup belongs to another account' =>

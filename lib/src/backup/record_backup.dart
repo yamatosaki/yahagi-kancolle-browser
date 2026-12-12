@@ -1787,9 +1787,11 @@ final class RecordBackupService extends ChangeNotifier {
   }
 
   Future<void> sync() async {
+    final scope = session.current;
     await start();
     _requireEnabled();
-    final memberId = session.current.memberId;
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
+    final memberId = scope.memberId;
     if (memberId <= 0) throw StateError('Game account is not verified');
     await _enqueue(() => _syncFor(memberId), replacesAutomaticFor: memberId);
   }
@@ -1834,11 +1836,11 @@ final class RecordBackupService extends ChangeNotifier {
   /// single SQLite transaction before deletion. Retry if the game wrote in
   /// the interval; continuous writes eventually reject cleanup safely.
   Future<void> clearLogbookMain() async {
-    await start();
     final scope = session.current;
+    await start();
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
     if (!_enabled || !_hasDirectory) {
-      if (!session.isCurrent(scope)) throw StateError('Game account changed');
       await databaseFor(scope.memberId).clearAll();
       return;
     }
@@ -1859,11 +1861,11 @@ final class RecordBackupService extends ChangeNotifier {
   }
 
   Future<int> clearCompositionMain() async {
-    await start();
     final scope = session.current;
+    await start();
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
     if (!_enabled || !_hasDirectory) {
-      if (!session.isCurrent(scope)) throw StateError('Game account changed');
       return compositionStore.clearAll(scope.memberId);
     }
     return _enqueue(() async {
@@ -1872,6 +1874,11 @@ final class RecordBackupService extends ChangeNotifier {
         final source = _BackupSourceSnapshot();
         await _syncFor(scope.memberId, sourceSnapshot: source);
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
+        // The archive cannot reconstruct older image-only records. Never
+        // delete them as part of a sync-backed cleanup.
+        if (source.compositions!.any((record) => record.snapshotJson == null)) {
+          throw StateError('Legacy compositions cannot be backed up');
+        }
         final removed = await compositionStore.clearAllIfSnapshotMatches(
           scope.memberId,
           source.compositions!,
@@ -1888,10 +1895,10 @@ final class RecordBackupService extends ChangeNotifier {
     Future<T> Function(AccountScope scope) operation, {
     AccountScope? expectedScope,
   }) async {
+    final scope = expectedScope ?? session.current;
     await start();
     _requireEnabled();
     if (_exportActive) throw StateError('An export is already in progress');
-    final scope = expectedScope ?? session.current;
     if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
     final memberId = scope.memberId;
@@ -1980,9 +1987,10 @@ final class RecordBackupService extends ChangeNotifier {
   }, expectedScope: expectedScope);
 
   Future<BackupArchive?> selectImport() async {
+    final scope = session.current;
     await start();
     _requireEnabled();
-    final scope = session.current;
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
     final bytes = await port.pickImport();
     if (bytes == null) return null;
@@ -1995,9 +2003,10 @@ final class RecordBackupService extends ChangeNotifier {
   }
 
   Future<void> restore(BackupArchive archive) async {
+    final scope = session.current;
     await start();
     _requireEnabled();
-    final scope = session.current;
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
     archive = await worker.normalize(archive);
     if (!scope.isKnown || archive.memberId != scope.memberId) {
       throw StateError('Backup belongs to another account');
