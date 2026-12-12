@@ -144,10 +144,17 @@ final class GameRenderingModeController extends ChangeNotifier {
             ),
           );
         } catch (rollbackError) {
+          // Neither restart completed, so the host still uses the original mode.
+          var failure = rollbackError;
+          try {
+            await _store.save(_mode);
+          } catch (restoreError) {
+            failure = restoreError;
+          }
           return _finish(
             GameRenderingModeChangeResult(
               GameRenderingModeChangeStatus.restartFailed,
-              error: rollbackError,
+              error: failure,
             ),
           );
         }

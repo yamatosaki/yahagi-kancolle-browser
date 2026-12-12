@@ -90,7 +90,7 @@ void main() {
     () async {
       final store = MemoryGameRenderingModeStore();
       final controller = await GameRenderingModeController.load(store);
-      final port = _FailFirstRestartPort();
+      final port = _FailingRestartPort();
       controller.attachRestartPort(port);
       addTearDown(controller.dispose);
 
@@ -105,6 +105,75 @@ void main() {
         GameRenderingMode.canvasCompatibility,
         GameRenderingMode.nativeActivityExperimental,
       ]);
+    },
+  );
+
+  test(
+    'successful fallback still switches a non-native mode to native',
+    () async {
+      final store = MemoryGameRenderingModeStore(GameRenderingMode.standard);
+      final controller = await GameRenderingModeController.load(store);
+      addTearDown(controller.dispose);
+      controller.attachRestartPort(_FailingRestartPort());
+
+      final result = await controller.changeMode(
+        GameRenderingMode.canvasCompatibility,
+      );
+
+      expect(result.status, GameRenderingModeChangeStatus.rolledBack);
+      expect(controller.mode, GameRenderingMode.nativeActivityExperimental);
+      expect(await store.load(), GameRenderingMode.nativeActivityExperimental);
+    },
+  );
+
+  for (final failFallbackSave in [false, true]) {
+    final step = failFallbackSave ? 'save' : 'restart';
+    test('failed fallback $step restores the original mode', () async {
+      const original = GameRenderingMode.standard;
+      const target = GameRenderingMode.canvasCompatibility;
+      final store = _CountingStore(
+        original,
+        failOnSave: failFallbackSave ? 2 : null,
+      );
+      final controller = await GameRenderingModeController.load(store);
+      addTearDown(controller.dispose);
+      final port = _FailingRestartPort(failures: 2);
+      controller.attachRestartPort(port);
+
+      final result = await controller.changeMode(target);
+
+      expect(result.status, GameRenderingModeChangeStatus.restartFailed);
+      expect(controller.lastResult, same(result));
+      expect(controller.isBusy, isFalse);
+      expect(port.modes, [
+        target,
+        if (!failFallbackSave) GameRenderingMode.nativeActivityExperimental,
+      ]);
+      expect(controller.mode, original);
+      expect(await store.load(), original);
+    });
+  }
+
+  test(
+    'a failed restore reports the write error and releases busy state',
+    () async {
+      final store = _CountingStore(
+        GameRenderingMode.compatibility,
+        failOnSave: 3,
+      );
+      final controller = await GameRenderingModeController.load(store);
+      addTearDown(controller.dispose);
+      final port = _FailingRestartPort(failures: 2);
+      controller.attachRestartPort(port);
+
+      final result = await controller.changeMode(GameRenderingMode.standard);
+
+      expect(result.status, GameRenderingModeChangeStatus.restartFailed);
+      expect(result.error, same(store.saveError));
+      expect(controller.mode, GameRenderingMode.compatibility);
+      expect(controller.isBusy, isFalse);
+      expect(port.modes, hasLength(2));
+      expect(store.saveCount, 3);
     },
   );
 }
@@ -127,19 +196,24 @@ final class _BlockingRestartPort implements GameEnvironmentRestartPort {
   }
 }
 
-final class _FailFirstRestartPort implements GameEnvironmentRestartPort {
+final class _FailingRestartPort implements GameEnvironmentRestartPort {
+  _FailingRestartPort({this.failures = 1});
+
+  final int failures;
   final List<GameRenderingMode> modes = <GameRenderingMode>[];
 
   @override
   Future<void> restart(GameRenderingMode mode) async {
     modes.add(mode);
-    if (modes.length == 1) throw StateError('restart failed');
+    if (modes.length <= failures) throw StateError('restart failed');
   }
 }
 
 final class _CountingStore implements GameRenderingModeStore {
-  _CountingStore(this.value);
+  _CountingStore(this.value, {this.failOnSave});
 
+  final int? failOnSave;
+  final saveError = StateError('save failed');
   GameRenderingMode value;
   int saveCount = 0;
 
@@ -149,6 +223,7 @@ final class _CountingStore implements GameRenderingModeStore {
   @override
   Future<void> save(GameRenderingMode mode) async {
     saveCount += 1;
+    if (saveCount == failOnSave) throw saveError;
     value = mode;
   }
 }
