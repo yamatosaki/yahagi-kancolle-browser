@@ -397,6 +397,24 @@ final class BattleController extends ChangeNotifier
     if (session == null) return true;
     final path = event.path;
     if (_resultPaths.contains(path)) {
+      // An unknown assessment must not finish this battle. A valid result
+      // can follow it and is still needed for HP display and quest progress.
+      final data = event.decodedEnvelope?['api_data'];
+      if (data is Map) {
+        // Practice can deliver an XP-only settlement without a rank.
+        final experienceOnly =
+            !data.containsKey('api_win_rank') &&
+            data['api_get_ship_exp'] is List;
+        if (!experienceOnly &&
+            BattleRank.parse(data['api_win_rank']) == BattleRank.unknown) {
+          return false;
+        }
+        final deckId = _positive(
+          data['api_deck_id'],
+          _positive(event.requestParams['api_deck_id'], _context.deckId),
+        );
+        if (deckId != _context.deckId) return false;
+      }
       return !session.completed &&
           _context.practice ==
               (path == '/kcsapi/api_req_practice/battle_result');

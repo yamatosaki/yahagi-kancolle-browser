@@ -158,6 +158,30 @@ void main() {
       },
     );
   }
+  test(
+    'unknown settlement cannot consume a later valid rank or duplicate a report',
+    () async {
+      final battle = BattleController(
+        gameState: () => initial.copyWith(memberId: 0),
+        predictionExecutor: const ImmediateBattlePredictionExecutor(),
+      );
+      addTearDown(battle.dispose);
+      final pipeline = GameApiEventPipeline(
+        consumers: [battle],
+        settleGameState: () => battle.idle,
+      );
+      pipeline.add(evt(1, start, navigation));
+      pipeline.add(evt(2, day, battleData));
+      pipeline.add(evt(3, result, {'api_win_rank': '?'}));
+      await pipeline.idle;
+      expect(battle.records, isEmpty);
+      pipeline.add(evt(4, result, {'api_win_rank': 'B', 'api_mvp': 1}));
+      pipeline.add(evt(5, result, {'api_win_rank': 'B', 'api_mvp': 1}));
+      await pipeline.idle;
+      expect(battle.current?.rank, BattleRank.b);
+      expect(battle.records, hasLength(1));
+    },
+  );
   for (final mismatch in [false, true]) {
     test(
       mismatch
