@@ -501,10 +501,12 @@ final class BattleController extends ChangeNotifier
   // Require the previous closing HP rather than replaying the old opening.
   bool _continuesFromResult(String path, Map<String, Object?> data) {
     final current = _current;
-    if (current == null ||
-        current.context.practice ||
-        (_lastBattleCapturedAt == null && !_hasUntrustedPoiLedger) ||
-        !_session!.packets.any((p) => p.path == path)) {
+    if (current == null || current.context.practice) return false;
+    if (_lastBattleCapturedAt == null) {
+      // A missed map/next can change the opening phase in either direction.
+      // Ordinary night follow-ups cannot start a new node on their own.
+      if (!_hasUntrustedPoiLedger || !_canOpenSortieNode(path)) return false;
+    } else if (!_session!.packets.any((p) => p.path == path)) {
       return false;
     }
     bool matches(List<BattleShipSnapshot> fleet, Object? hp) {
@@ -520,6 +522,14 @@ final class BattleController extends ChangeNotifier
     return current.friendMain.isNotEmpty &&
         matches(current.friendMain, data['api_f_nowhps']) &&
         matches(current.friendEscort, data['api_f_nowhps_combined']);
+  }
+
+  static bool _canOpenSortieNode(String path) {
+    return _battlePaths.contains(path) &&
+        (path.startsWith('/kcsapi/api_req_sortie/') ||
+            path == '/kcsapi/api_req_battle_midnight/sp_midnight' ||
+            (path.startsWith('/kcsapi/api_req_combined_battle/') &&
+                !path.endsWith('midnight_battle')));
   }
 
   bool _recoversAfterGap(String path, Map<String, Object?> data) {

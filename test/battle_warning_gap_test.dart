@@ -25,6 +25,8 @@ void main() {
     'control',
     'same-gap',
     'new-gap',
+    'day-to-night-gap',
+    'night-to-day-gap',
     'reordered',
     'partial-result',
   ]) {
@@ -165,6 +167,7 @@ void main() {
         },
       };
       const day = 'sortie/battle',
+          night = 'battle_midnight/sp_midnight',
           result = 'sortie/battleresult',
           rank = {'api_win_rank': 'B', 'api_mvp': 1};
       await add('map/start', {
@@ -174,8 +177,17 @@ void main() {
         'api_next': 1,
       });
 
+      Map<String, Object?> nightPhase(int hit) {
+        final packet = phase(hit, 501);
+        packet['api_hougeki'] = packet.remove('api_hougeki1');
+        return packet;
+      }
+
       if (scenario.endsWith('gap')) {
-        expect(await add(day, phase(0, 501)), isTrue);
+        final nightFirst = scenario == 'night-to-day-gap';
+        final firstPath = nightFirst ? night : day;
+        final opening = nightFirst ? nightPhase(0) : phase(0, 501);
+        expect(await add(firstPath, opening), isTrue);
         expect(await add(result, rank), isTrue);
         expect(find.byType(AlertDialog), findsNothing);
         fake.loss.add(null);
@@ -183,10 +195,14 @@ void main() {
         expect(b.isDamageControlStateTrusted, isFalse);
         seq++;
         expect(await add(day, {...phase(25, 502), 'api_deck_id': 2}), isFalse);
-        expect(await add(day, phase(0, 501)), isFalse);
+        expect(await add(firstPath, opening), isFalse);
+        expect(await add('battle_midnight/battle', nightPhase(25)), isFalse);
       }
-      final attack = phase(25, scenario == 'new-gap' ? 502 : 501);
-      final phaseAccepted = await add(day, attack);
+      final nightSecond = scenario == 'day-to-night-gap';
+      final attack = nightSecond
+          ? nightPhase(25)
+          : phase(25, scenario == 'new-gap' ? 502 : 501);
+      final phaseAccepted = await add(nightSecond ? night : day, attack);
       bool? duplicate;
       if (scenario == 'reordered') {
         final shelling = attack['api_hougeki1']! as Map<String, Object?>;
