@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
 import 'package:yahagi_kancolle_browser/src/improvement/improvement_dataset.dart';
+import 'package:yahagi_kancolle_browser/src/improvement/improvement_dataset_store.dart';
 import 'package:yahagi_kancolle_browser/src/improvement/improvement_planner_controller.dart';
 import 'package:yahagi_kancolle_browser/src/improvement/improvement_planner_view.dart';
 import 'package:yahagi_kancolle_browser/src/improvement/improvement_projection.dart';
@@ -16,6 +17,23 @@ const _emptyStage = ImprovementStageCost(
   improvementMax: 0,
   items: <ImprovementConsumeItem>[],
 );
+
+class _SnapshotStorage implements ImprovementDatasetStorage {
+  const _SnapshotStorage(this.bundled, this.cached);
+
+  final String bundled;
+  final String cached;
+
+  @override
+  Future<String> readBundled() async => bundled;
+
+  @override
+  Future<String?> readCached() async => cached;
+
+  @override
+  Future<void> writeCached(String source) =>
+      throw UnsupportedError('read only');
+}
 
 void main() {
   final dataset = ImprovementDataset(
@@ -90,6 +108,38 @@ void main() {
       ),
     ],
   );
+
+  for (final field in ['star_from', 'star_to']) {
+    testWidgets('falls back when cached $field is missing from a range', (
+      tester,
+    ) async {
+      final bundled = dataset.encode();
+      final cached = bundled.replaceFirst('"$field":7', '"$field":null');
+      expect(cached, isNot(bundled));
+      final store = ImprovementDatasetStore(_SnapshotStorage(bundled, cached));
+      final controller = ImprovementPlannerController(
+        dataset: await store.loadBestAvailable(),
+        clock: () => DateTime.utc(2026, 8, 10),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ImprovementPlannerView(
+              controller: controller,
+              state: const GameState(),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('+7→+8'), findsOneWidget);
+      expect(find.text('每次'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final (size, scale) in [
     (const Size(390, 780), 1.0),

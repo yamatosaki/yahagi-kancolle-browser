@@ -195,6 +195,9 @@ class ImprovementDataset {
           final base = _jsonMap(row['base_cost'], 'base_cost');
           ImprovementConsumeItem consume(Object? value) {
             final item = _jsonMap(value, 'consume_item');
+            if ((item['star_from'] == null) != (item['star_to'] == null)) {
+              throw const FormatException('Incomplete consume_item star range');
+            }
             return ImprovementConsumeItem(
               equipmentId: item['equipment_id'] as int?,
               materialKey: item['material_key'] as String?,
