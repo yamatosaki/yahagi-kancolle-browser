@@ -1125,7 +1125,7 @@ final class BattleController extends ChangeNotifier
           ])
           ? '潜艇战'
           : missingNode
-          ? '节点未知'
+          ? BattleContext.unknownNodeLabel
           : null,
     );
 

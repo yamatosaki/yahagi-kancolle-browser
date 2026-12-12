@@ -48,6 +48,7 @@ enum BattleRank {
 
 class BattleContext {
   static const unknownMapLabel = '未知海域';
+  static const unknownNodeLabel = '节点未知';
 
   const BattleContext({
     this.mapAreaId = 0,
@@ -87,7 +88,7 @@ class BattleContext {
     if (label != null && label.isNotEmpty) {
       return '$label点';
     }
-    return node > 0 ? '节点 $node' : '节点未知';
+    return node > 0 ? '节点 $node' : unknownNodeLabel;
   }
 
   String get forecastNodeLabel {
