@@ -485,17 +485,22 @@ void main() {
             {
               ...deck,
               'api_ship': const [-1, -1, -1, -1, -1, -1],
+              // The shared port fixture has fleet 2 away on an expedition.
+              // Clearing its crew also requires an explicit return to port.
+              'api_mission': const [0, 0, 0, 0],
             },
         ],
       };
 
       await harness.publish(tester, portEvent, data: portFor(ids));
+      expect(harness.state.lastError, isNull);
       final totalTab = find.byKey(const Key('sortie-exp-tab-total'));
       final filter = find.byKey(const Key('sortie-exp-filter-total'));
       final done = find.byKey(const Key('sortie-exp-filter-done'));
       await _tap(tester, totalTab);
       await _tap(tester, find.byKey(const Key('sortie-exp-tracking-switch')));
       await harness.publish(tester, mapStartEvent);
+      expect(harness.experience.sortie?.ships.map((s) => s.ownedShipId), ids);
       await harness.publish(
         tester,
         dayBattleEvent,
@@ -506,6 +511,8 @@ void main() {
         },
       );
       await harness.publishResult(tester, gains);
+      expect(harness.experience.sortie?.ships.map((s) => s.experience), gains);
+      expect(harness.experience.totalExperience, 0);
       await harness.publish(
         tester,
         portEvent,
