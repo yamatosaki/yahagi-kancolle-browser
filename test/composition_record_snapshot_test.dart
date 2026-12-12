@@ -3,6 +3,55 @@ import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/composition_record_snapshot.dart';
 
 void main() {
+  group('restored equipment dimensions', () {
+    String snapshot(int count, int listSize) {
+      final state = GameState(
+        memberId: 7,
+        fleets: const [
+          Fleet(id: 1, name: 'A', shipIds: [1]),
+        ],
+        ships: {
+          1: OwnedShip(
+            id: 1,
+            masterId: 10,
+            level: 1,
+            slotIds: List.filled(listSize, -1),
+          ),
+        },
+        masterShips: {
+          10: MasterShip(id: 10, name: 'Demo', shipTypeId: 3, slotCount: count),
+        },
+      );
+      return serializeCompositionSnapshot(
+        state,
+        fleetIds: {1},
+        landBaseAreaId: 0,
+        landBaseIds: {},
+      );
+    }
+
+    test('keeps actual count with padding and with sparse legacy arrays', () {
+      for (final length in [0, 2, 5, 7]) {
+        final restored = deserializeCompositionSnapshot(snapshot(5, length));
+        expect(restored.masterShips[10]?.slotCount, 5);
+        expect(restored.ships[1]?.slotIds, hasLength(length));
+      }
+    });
+    test('rejects an excessive declared count before building the card', () {
+      final text = snapshot(65, 5);
+      expect(() => deserializeCompositionSnapshot(text), throwsFormatException);
+    });
+    test(
+      'rejects an excessive slot vector even with a normal declared count',
+      () {
+        final text = snapshot(5, 65);
+        expect(
+          () => deserializeCompositionSnapshot(text),
+          throwsFormatException,
+        );
+      },
+    );
+  });
   test('snapshot freezes selected fleets, ships, equipment and land bases', () {
     const state = GameState(
       memberId: 7,

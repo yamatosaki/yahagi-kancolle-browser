@@ -143,10 +143,26 @@ GameState deserializeCompositionSnapshot(String value) {
   final data = jsonDecode(value) as Map<String, dynamic>;
   final base = GameStateSerializer.deserialize(value);
   int number(Object? value) => (value as num?)?.toInt() ?? 0;
-  List<int> numbers(Object? value) => (value as List<dynamic>? ?? const [])
-      .whereType<num>()
-      .map((n) => n.toInt())
-      .toList();
+  // A restored snapshot may come from outside this installation. Bound
+  // work per row before the preview creates a widget for each declared slot.
+  // This is a rendering safety budget, not a limit on live fleet data.
+  const maxPreviewSlots = 64;
+  int slotCount(Object? value) {
+    final count = number(value);
+    if (count > maxPreviewSlots) {
+      throw const FormatException('Excessive equipment slot count');
+    }
+    return count;
+  }
+
+  List<int> numbers(Object? value) {
+    final items = value as List<dynamic>? ?? const [];
+    if (items.length > maxPreviewSlots) {
+      throw const FormatException('Excessive equipment slot list');
+    }
+    return items.whereType<num>().map((n) => n.toInt()).toList();
+  }
+
   final ships = <int, OwnedShip>{};
   for (final entry
       in (data['ships'] as Map<String, dynamic>? ?? const {}).entries) {
@@ -192,7 +208,7 @@ GameState deserializeCompositionSnapshot(String value) {
       name: item['name'] as String? ?? '',
       shipTypeId: number(item['shipTypeId']),
       speed: number(item['speed']),
-      slotCount: number(item['slotCount']),
+      slotCount: slotCount(item['slotCount']),
       slotCapacities: numbers(item['slotCapacities']),
       portraitFileName: item['portraitFileName'] as String?,
       portraitVersion: item['portraitVersion'] as String?,
