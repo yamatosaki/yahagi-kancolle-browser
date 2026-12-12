@@ -939,6 +939,41 @@ void main() {
     expect(rows.single['detail_json'], isNull);
     expect(await upgraded.getBattleDetail(id), isNull);
   });
+
+  for (final (fleetSize, positions, expected) in [
+    (7, [6], 'ship 7'),
+    (6, [0, 6], 'ship 1'),
+  ]) {
+    test('battle log resolves MVP $positions without an escort', () async {
+      final database = await LogbookDatabase.openForTesting();
+      addTearDown(database.close);
+      final battle = LiveBattle(
+        context: const BattleContext(mapAreaId: 1, mapInfoNo: 1, node: 1),
+        friendMain: [
+          for (var index = 0; index < fleetSize; index++)
+            BattleShipSnapshot(
+              masterId: index + 1,
+              name: 'ship ${index + 1}',
+              side: BattleSide.friend,
+              fleetRole: BattleFleetRole.main,
+              position: index,
+              initialHp: 30,
+              maxHp: 30,
+              currentHp: 30,
+            ),
+        ],
+        mvpPositions: positions,
+      );
+
+      await database.insertBattleRecord(
+        BattleRecord(battle: battle, completedAt: DateTime.utc(2026, 8, 11)),
+      );
+
+      final row = (await database.getBattleRecords()).single;
+      expect(row['mvp_name'], expected);
+      expect(row['escort_mvp_name'], '-');
+    });
+  }
 }
 
 GameState _resourceState(int fuel) => GameState(

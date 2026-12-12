@@ -1029,7 +1029,12 @@ class LogbookDatabase extends ChangeNotifier {
     var mainMvp = '-';
     var escortMvp = '-';
     for (final position in battle.mvpPositions) {
-      if (position >= 6) {
+      // Slot 6 is also the seventh main ship in a single strike fleet.
+      final seventhMain =
+          position == 6 &&
+          battle.friendEscort.isEmpty &&
+          battle.mvpPositions.length == 1;
+      if (position >= 6 && !seventhMain) {
         escortMvp = nameAt(battle.friendEscort, position - 6);
       } else {
         mainMvp = nameAt(battle.friendMain, position);
