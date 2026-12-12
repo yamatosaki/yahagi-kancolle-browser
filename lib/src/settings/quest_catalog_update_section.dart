@@ -64,6 +64,7 @@ final class QuestCatalogUpdateSection extends StatelessWidget {
   }
 
   Future<void> _check(BuildContext context) async {
+    if (controller.isChecking) return;
     final oldVersion = controller.version.shortLabel;
     final result = await controller.checkForUpdates();
     if (!context.mounted) return;

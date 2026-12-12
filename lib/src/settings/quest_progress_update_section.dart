@@ -76,6 +76,7 @@ final class QuestProgressUpdateSection extends StatelessWidget {
   }
 
   Future<void> _check(BuildContext context) async {
+    if (controller.isChecking) return;
     final oldVersion = controller.version;
     final result = await controller.checkForUpdates();
     if (!context.mounted) return;

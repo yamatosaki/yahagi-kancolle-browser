@@ -76,6 +76,7 @@ final class ShipSubtitleUpdateSection extends StatelessWidget {
     AppLocalizations l10n,
     ShipSubtitleDataStrings strings,
   ) async {
+    if (controller.isChecking) return;
     final before = _versions();
     final language = controller.language;
     final result = await controller.checkForUpdates();

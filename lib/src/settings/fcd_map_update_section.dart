@@ -64,6 +64,7 @@ final class FcdMapUpdateSection extends StatelessWidget {
   }
 
   Future<void> _check(BuildContext context) async {
+    if (controller.isChecking) return;
     final oldVersion = controller.version.toString();
     final result = await controller.checkForUpdates();
     if (!context.mounted) return;

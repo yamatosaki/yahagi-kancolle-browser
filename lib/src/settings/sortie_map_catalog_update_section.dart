@@ -68,6 +68,7 @@ final class SortieMapCatalogUpdateSection extends StatelessWidget {
   }
 
   Future<void> _check(BuildContext context, AppLocalizations l10n) async {
+    if (controller.isChecking) return;
     final before = controller.data.dataVersion;
     final result = await controller.checkForUpdates();
     if (!context.mounted) return;
