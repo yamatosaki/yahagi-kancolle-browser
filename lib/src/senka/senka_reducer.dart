@@ -141,13 +141,30 @@ class SenkaReducer {
     if (path == _sortieStartPath) {
       return _startSortie(state, data, capturedAt);
     }
-    if (path == '/kcsapi/api_req_map/next') {
-      return _nextNode(state, data, capturedAt);
+    final nextNode = path == '/kcsapi/api_req_map/next';
+    if (!nextNode && !_sortieResultPaths.contains(path)) return state;
+    final update = nextNode ? _nextNode : _sortieResult;
+    final active = state.activeSortie;
+    if (active != null) {
+      // A sortie belongs to the month of its start, just as its daily row
+      // uses startedAt. Keep EXP and reward settlement on their own clocks.
+      final month = currentSenkaMonthKey(active.startedAt);
+      final archive = state.monthArchives[month];
+      if (month != state.monthKey && archive != null) {
+        final updated = update(
+          archive.copyWith(activeSortie: active),
+          data,
+          capturedAt,
+        );
+        return state.copyWith(
+          monthArchives: {...state.monthArchives, month: updated},
+          activeSortie: updated.activeSortie,
+          clearActiveSortie: updated.activeSortie == null,
+          latestSortieEventAt: capturedAt,
+        );
+      }
     }
-    if (_sortieResultPaths.contains(path)) {
-      return _sortieResult(state, data, capturedAt);
-    }
-    return state;
+    return update(state, data, capturedAt);
   }
 
   SenkaState _startSortie(

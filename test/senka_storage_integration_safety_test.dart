@@ -130,6 +130,92 @@ void main() {
     expect(restored.activeSortie!.mapKey, '1-5');
   });
 
+  for (final startsAtBoss in [false, true]) {
+    test(
+      'monthly rollover keeps the boss result with its sortie, direct=$startsAtBoss',
+      () {
+        const reducer = SenkaReducer();
+        final start = _jst(8, 31, 21, 59);
+        var state = reducer.reduce(
+          SenkaState.forMonth('2026-08').copyWith(memberId: 1001),
+          kcsapiEvent('/kcsapi/api_req_map/start', {
+            'api_maparea_id': 1,
+            'api_mapinfo_no': 5,
+            'api_no': startsAtBoss ? 4 : 1,
+            'api_bosscell_no': 4,
+          }, capturedAt: start),
+        );
+        if (!startsAtBoss) {
+          state = reducer.reduce(
+            state,
+            kcsapiEvent('/kcsapi/api_req_map/next', {
+              'api_no': 4,
+            }, capturedAt: _jst(8, 31, 22)),
+          );
+          state = _roundTrip(state);
+          expect(state.activeSortie?.bossArrived, isTrue);
+        }
+        state = reducer.reduce(
+          state,
+          kcsapiEvent('/kcsapi/api_req_sortie/battleresult', {
+            'api_win_rank': startsAtBoss ? 'A' : 'S',
+          }, capturedAt: _jst(8, 31, 22, 1)),
+        );
+        for (final current in [state, _roundTrip(state)]) {
+          expect(current.monthKey, '2026-09');
+          expect(current.activeSortie, isNull);
+          expect(current.sortieStats, isEmpty);
+          final august = current.monthArchives['2026-08']!;
+          for (final rows in [
+            august.sortieStats,
+            august.sortieStatsForDay(start),
+          ]) {
+            final stats = rows['1-5']!;
+            expect(stats.sorties, 1);
+            expect(stats.bossArrivals, 1);
+            expect(stats.sWins, startsAtBoss ? 0 : 1);
+            expect(stats.aWins, startsAtBoss ? 1 : 0);
+          }
+        }
+      },
+    );
+  }
+
+  test('only actual uncatalogued senka rewards need persistent receipts', () {
+    const reducer = SenkaReducer();
+    var state = SenkaState.forMonth('2026-08').copyWith(memberId: 1001);
+    for (var minute = 0; minute < 10; minute++) {
+      state = reducer.reduce(
+        state,
+        kcsapiEvent(
+          '/kcsapi/api_req_quest/clearitemget',
+          {
+            'api_bounus': [
+              {'api_type': 1, 'api_count': 1},
+            ],
+          },
+          requestParams: {'api_quest_id': 201},
+          capturedAt: _jst(8, 10, 9, minute),
+        ),
+      );
+    }
+    expect(state.recordedRewardKeys, isEmpty);
+    final reward = kcsapiEvent(
+      '/kcsapi/api_req_quest/clearitemget',
+      {
+        'api_bounus': [
+          {'api_type': 18, 'api_count': 30},
+        ],
+      },
+      requestParams: {'api_quest_id': 99999},
+      capturedAt: _jst(8, 10, 10),
+    );
+    state = reducer.reduce(state, reward);
+    state = reducer.reduce(_roundTrip(state), reward);
+    expect(state.recordedRewardKeys, hasLength(1));
+    expect(state.monthRecorded, 30);
+  });
+
   test(
     'a late port snapshot corrects XP periods without rewinding sortie state',
     () {

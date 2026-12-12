@@ -100,7 +100,8 @@ SenkaState _quest(
     // remain recoverable; an optional one-time reward cannot be inferred.
     amount = item.senka.toDouble();
   }
-  if (amount == 0) return next;
+  // Uncatalogued ordinary quests have no status or reward to deduplicate.
+  if (amount == 0) return item == null ? state : next;
 
   final targetMonth = _questTargetMonth(event.capturedAt);
   if (item?.category == SenkaRewardCategory.quarterly &&
