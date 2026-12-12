@@ -755,6 +755,8 @@ class _ExpCalcPageState extends State<ExpCalcPage> {
 
   Widget _targetPanel(AppLocalizations l10n) => _panel(_strings.target, [
     ExpCalcShipPicker(
+      // Invalidate the pending dialog's context even if we switch back to A.
+      key: ValueKey(_trackGeneration),
       state: widget.state,
       ships: _getSortedOwnedShips(),
       selectedId: _selectedShipInstanceId,

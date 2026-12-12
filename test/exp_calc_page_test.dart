@@ -191,6 +191,60 @@ void main() {
     expect(find.text('B ship · Lv.30'), findsOneWidget);
   });
 
+  for (final switchBack in [false, true]) {
+    testWidgets('late ship choice is ignored after switching accounts '
+        '(switch back: $switchBack)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final session = AccountSession(initialMemberId: 1);
+      final store = SharedPreferencesExpTrackerStore(accountSession: session);
+      Widget page(int memberId) => _testableApp(
+        ExpCalcPage(
+          state: GameState(
+            memberId: memberId,
+            masterShips: {
+              1: const MasterShip(id: 1, name: 'Old ship', shipTypeId: 2),
+              2: const MasterShip(id: 2, name: 'New ship', shipTypeId: 2),
+            },
+            ships: {
+              if (memberId == 1)
+                1: const OwnedShip(id: 1, masterId: 1, level: 5, experience: 1000),
+              2: const OwnedShip(id: 2, masterId: 2, level: 10, experience: 4500),
+            },
+          ),
+          store: store,
+          catalogLoader: _loadCatalog,
+        ),
+      );
+
+      await tester.pumpWidget(page(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('exp-calc-ship-selector')));
+      await tester.pumpAndSettle();
+      final oldChoice = find.byKey(const Key('exp-calc-ship-option-1'));
+      expect(oldChoice, findsOneWidget);
+      session.selectMember(2);
+      await tester.pumpWidget(page(2));
+      await tester.pumpAndSettle();
+      if (switchBack) {
+        session.selectMember(1);
+        await tester.pumpWidget(page(1));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(oldChoice);
+      await tester.pumpAndSettle();
+      final add = find.byKey(const Key('exp-calc-add-button'));
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+
+      final saved = (await store.loadTrackItems(switchBack ? 1 : 2)).single;
+      expect(
+        (saved.shipInstanceId, saved.shipName, saved.recordedExp),
+        (2, 'New ship', 4500),
+      );
+    });
+  }
+
   testWidgets('late account A load cannot replace account B plans', (
     tester,
   ) async {
