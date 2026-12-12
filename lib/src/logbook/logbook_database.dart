@@ -1532,13 +1532,31 @@ class LogbookDatabase extends ChangeNotifier {
     required String shipName,
     required String shipType,
     bool markCollected = false,
+    int? expectedPendingTimestamp,
   }) async {
     final db = await database;
+    // Recheck ownership in the UPDATE. Legacy rows without a pending link
+    // may be filled only when their result is still unknown.
+    const pending = '''
+      EXISTS (
+        SELECT 1 FROM pending_construction_logs AS p
+        WHERE p.record_id = construction_logs.id
+          AND p.dock_id = construction_logs.dock_id
+      )
+    ''';
+    final ownership = expectedPendingTimestamp == null
+        ? '(ship_id IS NULL OR ship_id <= 0 OR $pending)'
+        : 'timestamp = ? AND $pending';
     Future<int> update(DatabaseExecutor executor) => executor.update(
       'construction_logs',
       {'ship_id': shipId, 'ship_name': shipName, 'ship_type': shipType},
-      where: 'id = ? AND dock_id = ?',
-      whereArgs: <Object?>[recordId, dockId],
+      where:
+          '''
+        id = ? AND dock_id = ?
+        AND (ship_id IS NULL OR ship_id <= 0 OR ship_id = ?)
+        AND $ownership
+      ''',
+      whereArgs: <Object?>[recordId, dockId, shipId, ?expectedPendingTimestamp],
     );
     final changed = markCollected
         ? await db.transaction((transaction) async {

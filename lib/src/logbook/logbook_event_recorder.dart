@@ -12,7 +12,6 @@ final class LogbookEventRecorder {
   final LogbookDatabase? _fixedDatabase;
   LogbookDatabase get _database => _fixedDatabase!;
   final Map<int, LogbookEventRecorder> _accountRecorders = {};
-  final Map<int, _PendingConstruction> _pendingConstructions = {};
 
   static const supportedPaths = GameCapturePathCatalog.logbook;
 
@@ -299,7 +298,7 @@ final class LogbookEventRecorder {
     final shipType = master == null
         ? null
         : state.masterShipTypes[master.shipTypeId]?.name;
-    final recordId = await _database.insertConstructionStartRecord(
+    await _database.insertConstructionStartRecord(
       dockId: dockId,
       timestamp: pending.timestamp,
       constructionType: pending.constructionType,
@@ -313,7 +312,6 @@ final class LogbookEventRecorder {
       developmentMaterial: pending.developmentMaterial,
       secretaryName: pending.secretaryName,
     );
-    _pendingConstructions[dockId] = pending.withRecordId(recordId);
   }
 
   Future<void> _recordConstruction(
@@ -321,7 +319,6 @@ final class LogbookEventRecorder {
     GameState state,
   ) async {
     final dockId = _int(event.requestParams['api_kdock_id']);
-    final pending = _pendingConstructions.remove(dockId);
     final shipData = _map(_data(event)['api_ship']);
     final shipId = _int(shipData?['api_ship_id']);
     final master = state.masterShips[shipId];
@@ -337,42 +334,25 @@ final class LogbookEventRecorder {
         break;
       }
     }
-    var construction = pending;
-    var recordId = pending?.recordId ?? 0;
-    if (pending != null &&
-        currentDock != null &&
-        !_pendingMatchesDock(pending, currentDock, master)) {
-      construction = null;
-      recordId = 0;
-    }
-    if (construction == null && currentDock != null) {
-      construction = _constructionFromDock(
-        currentDock,
-        master,
-        fallback: event.capturedAt,
-      );
-    }
-    if (recordId <= 0) {
-      final persisted = await _database.getPendingConstructionRecordForDock(
-        dockId,
-      );
-      if (_persistedConstructionMatches(
-        persisted,
-        currentDock: currentDock,
-        master: master,
-        shipId: shipId,
-      )) {
-        recordId = _int(persisted?['id']);
-      } else if (persisted != null) {
-        await _database.clearPendingConstructionRecordForDock(
-          dockId: dockId,
-          recordId: _int(persisted['id']),
-        );
-      }
-    }
-    if (recordId <= 0 && construction != null) {
+    final pending = await _pendingConstructionForDock(
+      dockId,
+      currentDock,
+      master,
+      shipId,
+    );
+    final construction = currentDock == null
+        ? null
+        : _constructionFromDock(
+            currentDock,
+            master,
+            fallback: event.capturedAt,
+          );
+    var recordId = pending?.id ?? 0;
+    if (pending == null && construction != null) {
       final latest = await _database.getLatestConstructionRecordForDock(dockId);
       if (_matchesConstruction(latest, construction, shipId)) {
+        // Replayed collection of an already complete row must be a no-op.
+        if (_int(latest?['ship_id']) > 0) return;
         recordId = _int(latest?['id']);
       }
     }
@@ -380,6 +360,7 @@ final class LogbookEventRecorder {
         recordId > 0 &&
         await _database.updateConstructionResult(
           recordId: recordId,
+          expectedPendingTimestamp: pending?.timestamp,
           dockId: dockId,
           shipId: shipId,
           shipName: master?.name ?? '舰娘 ID $shipId',
@@ -418,7 +399,6 @@ final class LogbookEventRecorder {
       final shipId = _int(dock['api_created_ship_id']);
       if (dockId <= 0) continue;
       if (shipId <= 0) {
-        _pendingConstructions.remove(dockId);
         if (_int(dock['api_state']) == 0) {
           final persisted = await _database.getPendingConstructionRecordForDock(
             dockId,
@@ -437,36 +417,16 @@ final class LogbookEventRecorder {
           ? null
           : state.masterShipTypes[master.shipTypeId]?.name;
       final currentDock = _constructionDockFromApi(dock);
-      final pending = _pendingConstructions[dockId];
-      var recordId = 0;
-      if (pending != null && pending.recordId > 0) {
-        if (_pendingMatchesDock(pending, currentDock, master)) {
-          recordId = pending.recordId;
-        } else {
-          _pendingConstructions.remove(dockId);
-        }
-      }
-      if (recordId <= 0) {
-        final persisted = await _database.getPendingConstructionRecordForDock(
-          dockId,
-        );
-        if (_persistedConstructionMatches(
-          persisted,
-          currentDock: currentDock,
-          master: master,
-          shipId: shipId,
-        )) {
-          recordId = _int(persisted?['id']);
-        } else if (persisted != null) {
-          await _database.clearPendingConstructionRecordForDock(
-            dockId: dockId,
-            recordId: _int(persisted['id']),
-          );
-        }
-      }
-      if (recordId <= 0) continue;
+      final pending = await _pendingConstructionForDock(
+        dockId,
+        currentDock,
+        master,
+        shipId,
+      );
+      if (pending == null) continue;
       await _database.updateConstructionResult(
-        recordId: recordId,
+        recordId: pending.id,
+        expectedPendingTimestamp: pending.timestamp,
         dockId: dockId,
         shipId: shipId,
         shipName: master?.name ?? '舰娘 ID $shipId',
@@ -510,24 +470,31 @@ final class LogbookEventRecorder {
     );
   }
 
-  bool _pendingMatchesDock(
-    _PendingConstruction pending,
-    ConstructionDock dock,
+  // A restore can reuse a local row ID for a different construction.
+  // Resolve the active build from the account database on every result.
+  Future<({int id, int timestamp})?> _pendingConstructionForDock(
+    int dockId,
+    ConstructionDock? currentDock,
     MasterShip? master,
-  ) {
-    if (pending.constructionType !=
-            (dock.isLargeConstruction ? '大型建造' : '普通建造') ||
-        pending.fuel != dock.fuel ||
-        pending.ammo != dock.ammunition ||
-        pending.steel != dock.steel ||
-        pending.bauxite != dock.bauxite ||
-        pending.developmentMaterial != dock.developmentMaterial) {
-      return false;
+    int shipId,
+  ) async {
+    final row = await _database.getPendingConstructionRecordForDock(dockId);
+    if (row == null) return null;
+    final id = _int(row['id']);
+    if (row['dock_id'] == dockId &&
+        _persistedConstructionMatches(
+          row,
+          currentDock: currentDock,
+          master: master,
+          shipId: shipId,
+        )) {
+      return (id: id, timestamp: _int(row['timestamp']));
     }
-    final startedAt = _constructionStartedAt(dock, master);
-    if (startedAt == null) return true;
-    return (pending.timestamp - startedAt.millisecondsSinceEpoch).abs() <=
-        const Duration(seconds: 5).inMilliseconds;
+    await _database.clearPendingConstructionRecordForDock(
+      dockId: dockId,
+      recordId: id,
+    );
+    return null;
   }
 
   DateTime? _constructionStartedAt(ConstructionDock dock, MasterShip? master) {
@@ -723,7 +690,6 @@ final class LogbookEventRecorder {
 
 final class _PendingConstruction {
   const _PendingConstruction({
-    this.recordId = 0,
     required this.timestamp,
     required this.constructionType,
     required this.fuel,
@@ -734,7 +700,6 @@ final class _PendingConstruction {
     required this.secretaryName,
   });
 
-  final int recordId;
   final int timestamp;
   final String constructionType;
   final int fuel;
@@ -743,18 +708,6 @@ final class _PendingConstruction {
   final int bauxite;
   final int developmentMaterial;
   final String secretaryName;
-
-  _PendingConstruction withRecordId(int value) => _PendingConstruction(
-    recordId: value,
-    timestamp: timestamp,
-    constructionType: constructionType,
-    fuel: fuel,
-    ammo: ammo,
-    steel: steel,
-    bauxite: bauxite,
-    developmentMaterial: developmentMaterial,
-    secretaryName: secretaryName,
-  );
 }
 
 final class _RewardItem {
