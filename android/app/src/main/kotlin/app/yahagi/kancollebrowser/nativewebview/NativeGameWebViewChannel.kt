@@ -669,7 +669,14 @@ internal class NativeGameWebViewChannel(
                 host.currentGeneration?.let { oldGeneration ->
                     check(host.destroy(oldGeneration)) { "Unable to destroy the previous native WebView" }
                 }
-                val generation = host.create(parsed.profileName)
+                val generation = try {
+                    host.create(parsed.profileName)
+                } catch (error: NativeGameWebViewCreateException) {
+                    if (activityBinding === binding && !binding.detaching) {
+                        safeObserverCall(binding.lifecycleObserver::onCreateFailed)
+                    }
+                    throw error
+                }
                 if (generation == null || generation < 0L) {
                     safeObserverCall(binding.lifecycleObserver::onCreateFailed)
                     error("Unable to create the native WebView")
