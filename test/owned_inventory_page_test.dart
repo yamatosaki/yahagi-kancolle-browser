@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 import 'package:yahagi_kancolle_browser/src/widgets/app_segmented_style.dart';
 import 'package:yahagi_kancolle_browser/src/account/account_session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,6 +24,48 @@ import 'fixtures/kcsapi_fixtures.dart';
 
 void main() {
   setUp(() => GameStateController.disableTimerForTest = true);
+
+  for (final (locale, labels) in const [
+    (Locale('zh'), ['低速', '高速', '高速+', '最速']),
+    (
+      Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+      ['低速', '高速', '高速+', '最速'],
+    ),
+    (Locale('ja'), ['低速', '高速', '高速+', '最速']),
+    (Locale('ko'), ['저속', '고속', '고속+', '최속']),
+    (Locale('en'), ['Slow', 'Fast', 'Fast+', 'Fastest']),
+  ]) {
+    testWidgets('inventory distinguishes all four speed tiers in $locale', (
+      tester,
+    ) async {
+      final controller = GameStateController(
+        initialState: GameState(
+          hasPortData: true,
+          ships: {
+            for (final speed in [5, 10, 15, 20])
+              speed: OwnedShip(id: speed, masterId: 1, level: 1, speed: speed),
+          },
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: OwnedInventoryPage(controller: controller)),
+        ),
+      );
+      for (final (i, label) in labels.indexed) {
+        final row = find.byKey(Key('owned-ship-name-row-${(i + 1) * 5}'));
+        expect(find.text(label), findsOneWidget);
+        expect(
+          tester.getCenter(find.text(label)).dy,
+          closeTo(tester.getCenter(row).dy, 1),
+        );
+      }
+    });
+  }
 
   testWidgets('land-base-only updates invalidate equipment counts', (
     tester,

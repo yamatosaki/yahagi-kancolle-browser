@@ -9,8 +9,10 @@ import 'package:flutter/services.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 
 import '../fleet/equipment_type_icon.dart';
+import '../fleet/fleet_ui_strings.dart';
 import '../account/account_session.dart';
 import '../fleet/ship_portrait.dart';
+import '../fleet/ship_speed_visual.dart';
 import '../fleet/ship_status_style.dart';
 import '../game_state/game_state.dart';
 import '../game_state/game_state_controller.dart';
@@ -1539,7 +1541,12 @@ class _ShipInventoryTable extends StatelessWidget {
                     context,
                   ).shipTypeName(row.type!.name, typeId: row.type!.id),
           ),
-          _TextCell(_speedLabel(ship.effectiveSpeed(row.master), l10n)),
+          _TextCell(
+            fleetText(
+              context,
+              ShipSpeedVisual.fromSpeed(ship.effectiveSpeed(row.master)).label,
+            ),
+          ),
           _TextCell('${ship.level}', strong: true),
           _TextCell(
             '${ship.condition}',
@@ -2317,11 +2324,6 @@ String _statText(int current, int maximum) {
   return current >= maximum ? '$current/MAX' : '$current/+${maximum - current}';
 }
 
-String _speedLabel(int speed, AppLocalizations l10n) => switch (speed) {
-  >= 20 => l10n.highSpeedPlus,
-  >= 10 => l10n.fastSpeed,
-  _ => l10n.slowSpeed,
-};
 String _circledNumber(int number) => switch (number) {
   1 => '①',
   2 => '②',
