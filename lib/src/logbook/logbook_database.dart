@@ -603,7 +603,13 @@ class LogbookDatabase extends ChangeNotifier {
     _notifyAllChanges();
   }
 
+  // A cleared or restored database can reuse row IDs and keep its account.
+  // Advance this only after the transaction succeeds, before any listener runs.
+  int _replacementGeneration = 0;
+  int get replacementGeneration => _replacementGeneration;
+
   void _notifyAllChanges() {
+    _replacementGeneration++;
     for (final signal in _changeSignals.values) {
       signal.value += 1;
     }

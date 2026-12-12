@@ -462,12 +462,15 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
   Map<String, List<String>> _sortieStatusesByLabel = const {};
   int _catalogGeneration = 0;
   int _queryGeneration = 0;
+  late int _replacementGeneration;
+  bool _reloadFilterCatalog = false;
   BattleDetailSnapshot? _selectedDetail;
   int? _loadingDetailRowId;
 
   @override
   void initState() {
     super.initState();
+    _replacementGeneration = widget.database.replacementGeneration;
     _changeSignal(widget).addListener(_refreshLatest);
     _loadSortieFilterCatalog();
     _loadMore();
@@ -479,6 +482,8 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     if (oldWidget.database != widget.database ||
         oldWidget.category != widget.category) {
       _changeSignal(oldWidget).removeListener(_refreshLatest);
+      _replacementGeneration = widget.database.replacementGeneration;
+      _reloadFilterCatalog = false;
       _changeSignal(widget).addListener(_refreshLatest);
       _catalogGeneration += 1;
       _sortieFilterCatalog = null;
@@ -525,14 +530,42 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
 
   Future<void> _refreshLatest() async {
     if (!mounted) return;
+    if (_replacementGeneration != widget.database.replacementGeneration) {
+      // Retire old rows, details and reads even while this tab is hidden.
+      // A later insert may be coalesced with the clear/restore notification.
+      setState(() {
+        _replacementGeneration = widget.database.replacementGeneration;
+        _queryGeneration++;
+        _catalogGeneration++;
+        _sortieCatalogLoading = null;
+        _sortieFilterCatalog = null;
+        _operationFilterCatalog = null;
+        _sortieMapsByLabel = const {};
+        _sortieStatusesByLabel = const {};
+        _reloadFilterCatalog = true;
+        _records.clear();
+        _selectedDetail = null;
+        _loadingDetailRowId = null;
+        _loading = false;
+        _refreshing = false;
+        _refreshQueued = false;
+        _hasMore = true;
+      });
+    }
     if (!widget.visible || _refreshing || _loading) {
       _refreshQueued = true;
       return;
     }
-    _loadSortieFilterCatalog(force: true);
+    final catalog = _loadSortieFilterCatalog(force: true);
     _refreshing = true;
     final generation = _queryGeneration;
     try {
+      if (_reloadFilterCatalog) {
+        // Resolve existing filter labels against the replacement snapshot.
+        await catalog;
+        if (!mounted || generation != _queryGeneration) return;
+        _reloadFilterCatalog = false;
+      }
       final latest = <Map<String, dynamic>>[...await _queryRecords()];
       if (!mounted || generation != _queryGeneration) return;
       // Bridge bursts larger than one page before joining the already loaded
@@ -1047,8 +1080,11 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
   }
 
   Future<void> _showFilter() async {
+    final replacement = _replacementGeneration;
     await _loadSortieFilterCatalog();
-    if (!mounted || !widget.visible) return;
+    if (!mounted || !widget.visible || replacement != _replacementGeneration) {
+      return;
+    }
     final button =
         _filterButtonAnchor.currentContext?.findRenderObject() as RenderBox?;
     if (button == null) return;
@@ -1062,7 +1098,12 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
       values: <String, String>{...defaults, ..._filters},
       defaults: defaults,
     );
-    if (selected == null || !mounted || !widget.visible) return;
+    if (selected == null ||
+        !mounted ||
+        !widget.visible ||
+        replacement != _replacementGeneration) {
+      return;
+    }
     _queryGeneration += 1;
     _loading = false;
     _refreshing = false;
@@ -1204,9 +1245,14 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     if (!_hasBattleDetail(row) || _loadingDetailRowId != null) return;
     final rowId = row['id'] as int?;
     if (rowId == null) return;
+    final replacement = _replacementGeneration;
     setState(() => _loadingDetailRowId = rowId);
     final detail = await widget.database.getBattleDetail(rowId ~/ 2);
-    if (!mounted || _loadingDetailRowId != rowId) return;
+    if (!mounted ||
+        _loadingDetailRowId != rowId ||
+        replacement != _replacementGeneration) {
+      return;
+    }
     setState(() {
       _loadingDetailRowId = null;
       _selectedDetail = detail;
