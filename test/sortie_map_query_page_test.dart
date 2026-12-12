@@ -8,6 +8,8 @@ import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_pills.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/ship_portrait.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
+import 'package:yahagi_kancolle_browser/src/toolbox/sortie_map_query/sortie_map_catalog_controller.dart';
+import 'package:yahagi_kancolle_browser/src/toolbox/sortie_map_query/sortie_map_catalog_update_service.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/sortie_map_query/sortie_map_models.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/sortie_map_query/sortie_map_query_page.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/sortie_map_query/sortie_map_selection_store.dart';
@@ -1135,6 +1137,76 @@ void main() {
     );
   });
 
+  for (final scenario in ['first visit', 'removed map', 'pending restore']) {
+    testWidgets('default chart node feedback on $scenario', (tester) async {
+      const size = Size(1240, 760);
+      const air = SortieMapSelection(mapId: '1-1', nodePoint: '基地空袭');
+      final saved = _MemorySortieMapSelectionStore(
+        scenario == 'removed map'
+            ? const SortieMapSelection(mapId: 'removed-map', nodePoint: '基地空袭')
+            : null,
+      );
+      final pending = _DelayedSortieMapSelectionStore();
+      final delayed = scenario == 'pending restore';
+      await _pumpAt(tester, size, selectionStore: delayed ? pending : saved);
+      final first = find.byKey(const Key('sortie-map-node-A'));
+      final other = find.byKey(const Key('sortie-map-node-基地空袭'));
+      final formation = find.byKey(const Key('sortie-map-formation-1'));
+      bool selected(Finder key) =>
+          tester.widget<Semantics>(key).properties.selected!;
+
+      expect(selected(first), isTrue);
+      expect(selected(other), isFalse);
+      expect(formation, findsOneWidget);
+      await tester.tap(other);
+      await tester.pumpAndSettle();
+      if (delayed) {
+        pending.restored.complete(
+          const SortieMapSelection(mapId: '1-2', nodePoint: 'D'),
+        );
+        await tester.pumpAndSettle();
+      } else {
+        expect(saved.selection, air);
+      }
+      expect(selected(other), isTrue);
+      expect(selected(first), isFalse);
+      expect(formation, findsNothing);
+
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(selected(first), isTrue);
+      expect(selected(other), isFalse);
+      expect(formation, findsOneWidget);
+    });
+  }
+
+  testWidgets('catalog notifications refresh the open chart synchronously', (
+    tester,
+  ) async {
+    final controller = SortieMapCatalogController(
+      data: _catalog,
+      updater: _CurrentCatalogUpdater(),
+    );
+    addTearDown(controller.dispose);
+    await _pumpAt(
+      tester,
+      const Size(1240, 760),
+      catalogController: controller,
+      selectionStore: _MemorySortieMapSelectionStore(
+        const SortieMapSelection(mapId: '1-2', nodePoint: 'D'),
+      ),
+    );
+    final page = tester.state(find.byType(SortieMapQueryPage));
+    final pending = controller.checkForUpdates();
+    expect(tester.takeException(), isNull);
+    expect(await pending, isA<SortieMapCatalogUpToDate>());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.state(find.byType(SortieMapQueryPage)), same(page));
+    final node = find.byKey(const Key('sortie-map-node-D'));
+    expect(tester.widget<Semantics>(node).properties.selected, isTrue);
+  });
+
   testWidgets('late selection restore updates the dropdown label', (
     tester,
   ) async {
@@ -1423,6 +1495,7 @@ Future<void> _pumpAt(
   Size size, {
   Locale locale = const Locale('zh'),
   SortieMapSelectionStore? selectionStore,
+  SortieMapCatalogController? catalogController,
   SortieMapCatalogData catalog = _catalog,
   GameState state = const GameState(),
   TextScaler textScaler = TextScaler.noScaling,
@@ -1444,6 +1517,7 @@ Future<void> _pumpAt(
         body: SortieMapQueryPage(
           state: state,
           catalogLoader: () async => catalog,
+          catalogController: catalogController,
           selectionStore: selectionStore,
         ),
       ),
@@ -1682,6 +1756,13 @@ const _catalogWithoutA = SortieMapCatalogData(
     ),
   ],
 );
+
+final class _CurrentCatalogUpdater implements SortieMapCatalogUpdateClient {
+  @override
+  Future<SortieMapCatalogUpdateResult> checkAndUpdate({
+    required SortieMapCatalogData current,
+  }) async => SortieMapCatalogUpToDate(current.versionInfo, sourceHost: 'test');
+}
 
 final class _MemorySortieMapSelectionStore implements SortieMapSelectionStore {
   _MemorySortieMapSelectionStore([this.selection]);

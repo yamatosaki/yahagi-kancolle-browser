@@ -2786,16 +2786,24 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
               : 0) -
           shellHeaderHeight,
     );
+    // A near-square window can become wide once the header is removed.
+    // Keep that split when moving the rail out of the information panel:
+    // subtracting the rail width must not flip the layout a second time.
+    final keepSideBySide =
+        !menuHorizontal &&
+        !hd &&
+        usesVerticalWorkspace(windowSize, screenDisplayMode) &&
+        !usesVerticalWorkspace(
+          Size(windowSize.width, minimalShellWorkspace.height),
+          screenDisplayMode,
+        );
     final minimalGameLayout = usesMinimalShell(
       size: uiSize,
-      isLandscape: !usesVerticalWorkspace(
-        minimalShellWorkspace,
-        screenDisplayMode,
-      ),
+      isLandscape:
+          keepSideBySide ||
+          !usesVerticalWorkspace(minimalShellWorkspace, screenDisplayMode),
       hd: hd,
     );
-    // 极简横排工作区的导航始终在顶栏下方、游戏和信息栏旁边。
-    final minimalSideNavigation = minimalGameLayout && !menuHorizontal;
 
     Widget buildWorkspaceNavigation(
       int completedCount, {
@@ -2880,12 +2888,10 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
 
     final panelAlignedNavigation =
         _workspaceIndex == 0 &&
-        // Keep navigation beside both panels when the remaining workspace is
-        // side by side, even if the whole window crosses the portrait cutoff.
-        !minimalSideNavigation &&
         (menuTop ||
             (!menuHorizontal &&
                 !hdWindow &&
+                !keepSideBySide &&
                 usesVerticalWorkspace(windowSize, screenDisplayMode)));
 
     final shell = Scaffold(
@@ -3442,6 +3448,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                               : null;
                                           final isLandscape =
                                               hdGeometry != null ||
+                                              keepSideBySide ||
                                               !usesVerticalWorkspace(
                                                 Size(
                                                   constraints.maxWidth,

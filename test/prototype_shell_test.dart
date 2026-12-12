@@ -6934,6 +6934,52 @@ void main() {
       },
     );
   }
+
+  for (final size in UiDisplaySize.values) {
+    testWidgets('side menu at the near square boundary stays usable in $size', (
+      tester,
+    ) async {
+      const probe = Key('near-square-game');
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 900),
+        uiSize: size,
+        gameSurface: const ColoredBox(key: probe, color: Colors.black),
+      );
+      addTearDown(layout.dispose);
+      await layout.setWorkspaceMenuOrder([
+        'game',
+        'settings',
+        ...layout.workspaceMenuOrder.where(
+          (id) => id != 'settings' && id != 'game',
+        ),
+      ]);
+      await layout.setAutoZoom(false);
+      await layout.setGameAreaRatio(0.75);
+      await tester.pumpAndSettle();
+      final original = tester.element(find.byKey(probe));
+      final menu = find.byKey(const Key('workspace-navigation-list'));
+      final game = find.byKey(const Key('workspace-nav-game'));
+      final settings = find.byKey(const Key('workspace-nav-settings'));
+      for (final side in ['left', 'right']) {
+        await layout.setWorkspaceMenuPosition(side);
+        await tester.pumpAndSettle();
+        final rail = tester.getRect(menu);
+        expect(rail.height, greaterThan(100));
+        expect(rail.bottom, lessThanOrEqualTo(900));
+        expect(rail.overlaps(tester.getRect(find.byKey(probe))), isFalse);
+        expect(settings.hitTestable(), findsOneWidget);
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('settings-tab-1')), findsOneWidget);
+        expect(game.hitTestable(), findsOneWidget);
+        await tester.tap(game);
+        await tester.pumpAndSettle();
+        expect(tester.element(find.byKey(probe)), same(original));
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
 }
 
 class _LayoutAuditStateReducer extends GameStateReducer {

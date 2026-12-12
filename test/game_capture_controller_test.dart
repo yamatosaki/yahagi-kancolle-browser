@@ -28,6 +28,64 @@ void main() {
       expect(forwarded.single.sequence, 1);
     });
 
+    for (final reason in ['unsupported', 'probe error', 'disabled']) {
+      test('capture recovery after $reason waits for fresh evidence', () async {
+        final retry = Completer<bool>();
+        final port = _FakeGameCapturePort(
+          supported: true,
+          supportBlockers: [Completer<bool>()..complete(true), retry],
+        );
+        final forwarded = <CapturedApiEvent>[];
+        final controller = GameCaptureController(
+          onAcceptedEvent: forwarded.add,
+        );
+        addTearDown(() async {
+          controller.dispose();
+          await port.close();
+        });
+        await controller.attach(port, enabled: true);
+        port.emit(_event(sequence: 1, body: '{"api_result":1}'));
+        await Future<void>.delayed(Duration.zero);
+        expect(controller.state, GameCaptureState.capturing);
+        final last = controller.latestEvent;
+        expect(last?.apiResult, 1);
+
+        if (reason == 'disabled') {
+          await controller.configure(enabled: false);
+          expect(controller.state, GameCaptureState.disabled);
+          retry.complete(true);
+        } else {
+          final probe = controller.configure(enabled: true, force: true);
+          await port.waitForSupportCalls(2);
+          if (reason == 'unsupported') {
+            retry.complete(false);
+          } else {
+            retry.completeError(StateError('probe failed'));
+          }
+          await probe;
+          expect(
+            controller.state,
+            reason == 'unsupported'
+                ? GameCaptureState.unsupported
+                : GameCaptureState.error,
+          );
+        }
+        await controller.configure(enabled: true);
+        expect(controller.latestEvent, same(last));
+        expect(controller.capturedCount, 1);
+        expect(forwarded, [last]);
+        expect(controller.state, GameCaptureState.ready);
+        port.emit(_event(sequence: 2, body: '{"api_result":1}'));
+        await Future<void>.delayed(Duration.zero);
+        expect(controller.state, GameCaptureState.capturing);
+        expect(controller.latestEvent?.sequence, 2);
+        expect(forwarded.map((event) => event.sequence), [1, 2]);
+        await controller.configure(enabled: true, force: true);
+        expect(controller.state, GameCaptureState.capturing);
+        expect(controller.capturedCount, 2);
+      });
+    }
+
     test('clearing events preserves the installed capture session', () async {
       final port = _FakeGameCapturePort(supported: true);
       final forwarded = <CapturedApiEvent>[];

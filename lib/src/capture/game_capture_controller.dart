@@ -61,6 +61,7 @@ final class GameCaptureController extends ChangeNotifier {
   int _responseBytes = 0;
   int _capturedCount = 0;
   CapturedApiEvent? _latestEvent;
+  bool _hasCurrentCapture = false;
   String? _errorMessage;
 
   GameCaptureState get state => _state;
@@ -71,6 +72,13 @@ final class GameCaptureController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   int get continuityGeneration => _continuityGeneration;
 
+  void _invalidateCurrentCapture() {
+    _hasCurrentCapture = false;
+    _notifyCaptureInterrupted();
+  }
+
+  // A gap or late completion can interrupt sequencing without invalidating
+  // the latest event accepted by the current binding.
   void _notifyCaptureInterrupted() {
     _continuityGeneration++;
     onCaptureInterrupted?.call();
@@ -93,7 +101,7 @@ final class GameCaptureController extends ChangeNotifier {
   /// Callers retaining a WebView must separately reject stale document events.
   void clearCapturedEvents() {
     if (_disposed) return;
-    _notifyCaptureInterrupted();
+    _invalidateCurrentCapture();
     _latestEvent = null;
     _responseBytes = 0;
     _capturedCount = 0;
@@ -107,7 +115,7 @@ final class GameCaptureController extends ChangeNotifier {
     String script = '',
   }) async {
     if (_disposed) return;
-    if (_desiredEnabled && !enabled) _notifyCaptureInterrupted();
+    if (_desiredEnabled && !enabled) _invalidateCurrentCapture();
     _script = script;
     _desiredPort = port;
     _desiredEnabled = enabled;
@@ -120,7 +128,7 @@ final class GameCaptureController extends ChangeNotifier {
     bool force = false,
   }) async {
     if (_disposed) return;
-    if (_desiredEnabled && !enabled) _notifyCaptureInterrupted();
+    if (_desiredEnabled && !enabled) _invalidateCurrentCapture();
     if (script != null) {
       _script = script;
     }
@@ -183,7 +191,7 @@ final class GameCaptureController extends ChangeNotifier {
       }
 
       if (!identical(_port, port)) {
-        if (_port != null) _notifyCaptureInterrupted();
+        if (_port != null) _invalidateCurrentCapture();
         _streamEpoch += 1;
         _streamHealthy = false;
         try {
@@ -317,7 +325,7 @@ final class GameCaptureController extends ChangeNotifier {
       if (support.error case final error?) throw error;
       if (support.value != true) {
         if (!_isCurrentConfiguration(revision, port)) return;
-        _notifyCaptureInterrupted();
+        _invalidateCurrentCapture();
         _state = GameCaptureState.unsupported;
         notifyListeners();
         return;
@@ -343,12 +351,13 @@ final class GameCaptureController extends ChangeNotifier {
       _configuredEnabled = true;
       _configuredScript = script;
       _configuredBindingRevision = bindingRevision;
-      _state = _latestEvent == null
+      // A successful configuration alone cannot confirm a recovered stream.
+      _state = !_hasCurrentCapture
           ? GameCaptureState.ready
           : GameCaptureState.capturing;
     } catch (error) {
       if (!_isCurrentConfiguration(revision, port)) return;
-      _notifyCaptureInterrupted();
+      _invalidateCurrentCapture();
       // A failed binding cannot authorize delayed events from the old document
       // or turn the installation error back into a capturing state.
       _configuredEnabled = null;
@@ -432,7 +441,7 @@ final class GameCaptureController extends ChangeNotifier {
 
   void _handleStreamTerminal(GameCapturePort port, int epoch, Object error) {
     if (!_isCurrentStream(port, epoch)) return;
-    _notifyCaptureInterrupted();
+    _invalidateCurrentCapture();
     _streamHealthy = false;
     _configuredEnabled = null;
     _configuredScript = null;
@@ -477,6 +486,7 @@ final class GameCaptureController extends ChangeNotifier {
     final statusChanged =
         _state != GameCaptureState.capturing || _errorMessage != null;
     _latestEvent = event;
+    _hasCurrentCapture = true;
     _responseBytes = eventBytes;
     _capturedCount += 1;
     _state = GameCaptureState.capturing;

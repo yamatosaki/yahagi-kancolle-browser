@@ -99,7 +99,7 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
 
   void _onCatalogChanged() {
     if (!mounted || (!widget.visible && _catalogFuture == null)) return;
-    setState(() => _catalogFuture = _loadCatalog());
+    _retryLoading();
   }
 
   void _onEnemyCatalogChanged() {
@@ -143,7 +143,10 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
 
   void _selectNode(SortieMapInfo map, SortieMapNode node) {
     _restoreGeneration++;
-    setState(() => _selectedNodePoint = node.point);
+    setState(() {
+      _selectedMapId = map.id;
+      _selectedNodePoint = node.point;
+    });
     unawaited(
       _selectionStore.save(
         SortieMapSelection(mapId: map.id, nodePoint: node.point),
