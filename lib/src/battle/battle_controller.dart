@@ -1345,6 +1345,9 @@ final class BattleController extends ChangeNotifier
       battle: confirmed,
       completedAt: event.capturedAt,
       detail: detail,
+      hasSortieResult:
+          event.path == '/kcsapi/api_req_sortie/battleresult' ||
+          event.path == '/kcsapi/api_req_combined_battle/battleresult',
     );
     _records.insert(0, record);
     if (_records.length > maxRecords) {
@@ -1376,24 +1379,24 @@ final class BattleController extends ChangeNotifier
 
     // Log to persistent database
     if (_memberId <= 0) return;
-    final isPractice =
-        confirmed.context.practice || confirmed.context.mapAreaId == 0;
+    final isPractice = record.logAsPractice;
+    final mapped = !isPractice && confirmed.context.mapAreaId > 0;
     LogbookDatabase.forAccount(_memberId)
         .insertBattleRecord(
           record,
-          mapName: isPractice
-              ? '演习'
-              : (state.mapName(
+          mapName: mapped
+              ? (state.mapName(
                       confirmed.context.mapAreaId,
                       confirmed.context.mapInfoNo,
                     ) ??
-                    ''),
-          mapDifficulty: isPractice
-              ? 0
-              : state.mapDifficulty(
+                    '')
+              : confirmed.context.mapLabel,
+          mapDifficulty: mapped
+              ? state.mapDifficulty(
                   confirmed.context.mapAreaId,
                   confirmed.context.mapInfoNo,
-                ),
+                )
+              : 0,
           nodeLabel: isPractice
               ? '-'
               : (confirmed.context.nodeDisplayLabel?.trim() ?? ''),
@@ -1424,6 +1427,7 @@ final class BattleController extends ChangeNotifier
           battle: _current!,
           completedAt: _records[0].completedAt,
           detail: _records[0].detail,
+          hasSortieResult: _records[0].hasSortieResult,
         );
       }
     }

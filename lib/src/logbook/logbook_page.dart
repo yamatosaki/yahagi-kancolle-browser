@@ -12,6 +12,7 @@ import '../battle/battle_detail_strings.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../battle/battle_controller.dart';
+import '../battle/battle_models.dart' show BattleContext;
 import '../battle/battle_detail_models.dart';
 import '../battle/battle_pills.dart';
 import '../fleet/equipment_type_icon.dart';
@@ -1449,9 +1450,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
       cells: (row) => [
         _TextCell(_formatTime(row['timestamp'])),
         _TextCell(
-          ((row['map_area'] as int? ?? 0) == 0 &&
-                      (row['map_no'] as int? ?? 0) == 0) ||
-                  row['map_name']?.toString().trim() == '演习'
+          _isPracticeRow(row)
               ? '-'
               : _sortieNodeLabel(
                   row['node'],
@@ -1472,10 +1471,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
         _HeavyDamageCell(row),
         _RankCell('${row['rank']}'),
         _TextCell(
-          ((row['map_area'] as int? ?? 0) == 0 &&
-                      (row['map_no'] as int? ?? 0) == 0) ||
-                  row['map_name']?.toString().trim() == '演习' ||
-                  row['enemy_fleet_name'] == '-'
+          _isPracticeRow(row) || row['enemy_fleet_name'] == '-'
               ? '-'
               : '${row['enemy_fleet_name']}',
           localize: false,
@@ -1649,6 +1645,9 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
   String _fullMapLabel(Map<String, dynamic> row) => _formatMapLabel(row);
 
   String _formatMapFilterLabel(String label) {
+    if (label == BattleContext.unknownMapLabel) {
+      return BattleDetailStrings.of(context).localize(label);
+    }
     final suffix = RegExp(r' \((\d+-\d+(?: [甲乙丙丁])?)\)$').firstMatch(label);
     if (suffix == null) return label;
     return '(${suffix[1]}) ${label.substring(0, suffix.start)}';
@@ -1683,6 +1682,14 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     return null;
   }
 
+  bool _isPracticeRow(Map<String, dynamic> row) {
+    final name = row['map_name']?.toString().trim();
+    return name == '演习' ||
+        ((row['map_area'] as int? ?? 0) == 0 &&
+            (row['map_no'] as int? ?? 0) == 0 &&
+            name != BattleContext.unknownMapLabel);
+  }
+
   String _formatMapLabel(
     Map<String, dynamic> row, {
     bool truncateName = false,
@@ -1690,8 +1697,9 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     final area = row['map_area'] as int? ?? 0;
     final map = row['map_no'] as int? ?? 0;
     final storedName = row['map_name']?.toString().trim() ?? '';
-    if ((area == 0 && map == 0) || storedName == '演习') {
-      return '演习';
+    if (_isPracticeRow(row)) return '演习';
+    if (area == 0 && storedName == BattleContext.unknownMapLabel) {
+      return storedName;
     }
     final number = '$area-$map';
     final name = storedName.isNotEmpty

@@ -1035,16 +1035,21 @@ class LogbookDatabase extends ChangeNotifier {
         mainMvp = nameAt(battle.friendMain, position);
       }
     }
-    final isPractice = battle.context.practice || battle.context.mapAreaId == 0;
+    final isPractice = record.logAsPractice;
+    final unmappedSortie = !isPractice && battle.context.mapAreaId == 0;
     final id = await db.insert('battle_logs', {
       'timestamp': record.completedAt.millisecondsSinceEpoch,
       'map_area': isPractice ? 0 : battle.context.mapAreaId,
       'map_no': isPractice ? 0 : battle.context.mapInfoNo,
-      'map_name': isPractice ? '演习' : mapName,
+      'map_name': isPractice
+          ? '演习'
+          : unmappedSortie
+          ? BattleContext.unknownMapLabel
+          : mapName,
       'node': isPractice ? 0 : battle.context.node,
       'node_label': isPractice ? '-' : nodeLabel,
       'node_type': isPractice ? '普通战斗' : battle.context.nodeTypeLabel,
-      'map_difficulty': isPractice ? 0 : mapDifficulty,
+      'map_difficulty': isPractice || unmappedSortie ? 0 : mapDifficulty,
       'rank': battle.rank.name,
       'drop_ship_id': battle.dropShipMasterId,
       'drop_ship_ids_json': jsonEncode(battle.dropShipMasterIds),
