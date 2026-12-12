@@ -199,9 +199,24 @@ object NotificationSnapshotReconciliation {
                 nowEpochMs - alert.deadlineEpochMs <= NotificationDeliveryRetry.RETENTION_MS
         }
 
+        // A different registration or foreground progress update can fail after
+        // some alerts were accepted. Dart then retries the entire snapshot.
+        val immediate = (desired.immediateAlerts + pendingImmediateAlerts).filterNot { alert ->
+            NotificationDelivery.receiptForImmediate(alert) in previous.deliveredAlerts
+        }
+        val alarms = (desiredAlarms + dueCompletionAlarms).filterNot { alarm ->
+            if (alarm.triggerTimeEpochMs > nowEpochMs) return@filterNot false
+            val deadline = NotificationDelivery.roundDeadline(desired, alarm) ?: return@filterNot false
+            val id = NotificationDelivery.notificationIdForAlarm(desired, alarm)
+            previous.deliveredAlerts.any { receipt ->
+                receipt.taskId == alarm.taskId && receipt.deadlineEpochMs == deadline &&
+                    receipt.notificationId == id && (receipt.stage == alarm.stage ||
+                    (alarm.stage == "preempt" && receipt.stage == "complete"))
+            }
+        }
         return desired.copy(
-            immediateAlerts = desired.immediateAlerts + pendingImmediateAlerts,
-            alarms = desiredAlarms + dueCompletionAlarms,
+            immediateAlerts = immediate,
+            alarms = alarms,
             deliveredAlerts = previous.deliveredAlerts,
         )
     }
@@ -365,6 +380,15 @@ object NotificationDelivery {
 
     fun notificationIdForImmediate(alert: ImmediateNotificationAlert): Int =
         notificationId(alert.taskId.ifBlank { alert.key }, alert.deadlineEpochMs)
+
+    internal fun receiptForImmediate(alert: ImmediateNotificationAlert): DeliveredNotificationAlert {
+        // Ship alerts have no task id. Use a stable surrogate without storing
+        // the source event key or using the shorter Android notification id alone.
+        val taskId = alert.taskId.ifBlank {
+            "immediate:" + java.util.UUID.nameUUIDFromBytes(alert.key.toByteArray())
+        }
+        return DeliveredNotificationAlert(taskId, alert.deadlineEpochMs, "complete", notificationIdForImmediate(alert))
+    }
 
     fun onlyAlertOnce(stage: String): Boolean = stage != "complete"
 

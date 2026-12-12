@@ -138,8 +138,7 @@ object AppNotificationManager {
             next.immediateAlerts.forEach { alert ->
                 runCatching { showImmediateAlert(context, alert, next.presentation) }
                     .onSuccess {
-                        deliveredImmediate += DeliveredNotificationAlert(alert.taskId, alert.deadlineEpochMs,
-                            "complete", NotificationDelivery.notificationIdForImmediate(alert))
+                        deliveredImmediate += NotificationDelivery.receiptForImmediate(alert)
                         next.alarms.filter { it.taskId == alert.taskId &&
                             NotificationDelivery.roundDeadline(next, it) == alert.deadlineEpochMs
                         }.forEach { cancelAlarm(context, it.key) }
