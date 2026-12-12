@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
+
 final class GameFrameRefreshShortcutSettings extends ChangeNotifier {
   GameFrameRefreshShortcutSettings._(
     this._preferences,
@@ -24,7 +26,7 @@ final class GameFrameRefreshShortcutSettings extends ChangeNotifier {
     final preferences = await SharedPreferences.getInstance();
     return GameFrameRefreshShortcutSettings._(
       preferences,
-      preferences.getBool(skipHeaderConfirmationPreferenceKey) ?? false,
+      preferences.readValue<bool>(skipHeaderConfirmationPreferenceKey) ?? false,
     );
   }
 

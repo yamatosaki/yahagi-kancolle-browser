@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
 import 'game_rendering_mode.dart';
 
 abstract interface class GameRenderingModeStore {
@@ -16,7 +17,7 @@ final class SharedPreferencesGameRenderingModeStore
   @override
   Future<GameRenderingMode> load() async {
     final preferences = await SharedPreferences.getInstance();
-    return GameRenderingModeCodec.decode(preferences.getString(_key));
+    return GameRenderingModeCodec.decode(preferences.readValue<String>(_key));
   }
 
   @override

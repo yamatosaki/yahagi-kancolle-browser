@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
 import '../theme/app_fonts.dart';
 import '../theme/app_theme.dart';
 import 'header_resource_settings.dart';
@@ -282,7 +283,7 @@ class SharedPreferencesLayoutSettingsStore
 
   @override
   Future<String?> loadWorkspaceMenuPosition() async =>
-      (await SharedPreferences.getInstance()).getString(
+      (await SharedPreferences.getInstance()).readValue<String>(
         'layout_workspace_menu_position',
       );
   @override
@@ -296,7 +297,9 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<HdLayoutSettings> loadHdLayoutSettings() async =>
       HdLayoutSettings.decode(
-        (await SharedPreferences.getInstance()).getString('hd_layout_v1'),
+        (await SharedPreferences.getInstance()).readValue<String>(
+          'hd_layout_v1',
+        ),
       );
 
   @override
@@ -311,12 +314,12 @@ class SharedPreferencesLayoutSettingsStore
   Future<List<String>?> loadModuleDisplayFields(String module) async {
     final prefs = await SharedPreferences.getInstance();
     if (module == 'expedition') {
-      final current = prefs.getStringList('module_display_expedition_v2');
+      final current = prefs.readStringList('module_display_expedition_v2');
       if (current != null) return current;
-      final old = prefs.getStringList('module_display_expedition');
+      final old = prefs.readStringList('module_display_expedition');
       return old == null ? null : {...old, 'time'}.toList();
     }
-    return prefs.getStringList('module_display_$module');
+    return prefs.readStringList('module_display_$module');
   }
 
   @override
@@ -335,7 +338,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<bool> loadModuleShowLogo(String module) async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('module_capsule_logo_$module') ?? true;
+    return prefs.readValue<bool>('module_capsule_logo_$module') ?? true;
   }
 
   @override
@@ -347,7 +350,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<bool> loadModuleShowName(String module) async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('module_capsule_name_$module') ?? true;
+    return prefs.readValue<bool>('module_capsule_name_$module') ?? true;
   }
 
   @override
@@ -359,9 +362,9 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<List<String>?> loadFleetDisplayFields() async {
     final prefs = await SharedPreferences.getInstance();
-    final current = prefs.getStringList('fleet_brief_display_fields_v2');
+    final current = prefs.readStringList('fleet_brief_display_fields_v2');
     if (current != null) return current;
-    final old = prefs.getStringList('fleet_brief_display_fields_v1');
+    final old = prefs.readStringList('fleet_brief_display_fields_v1');
     return old == null ? null : {...old, 'hp'}.toList();
   }
 
@@ -381,7 +384,7 @@ class SharedPreferencesLayoutSettingsStore
 
   @override
   Future<FleetShipTypeLabelMode> loadFleetShipTypeLabelMode() async {
-    final saved = (await SharedPreferences.getInstance()).getString(
+    final saved = (await SharedPreferences.getInstance()).readValue<String>(
       _keyFleetShipTypeLabelMode,
     );
     return FleetShipTypeLabelMode.values.firstWhere(
@@ -400,7 +403,7 @@ class SharedPreferencesLayoutSettingsStore
 
   @override
   Future<FleetSelectorLabelMode> loadFleetSelectorLabelMode() async {
-    final saved = (await SharedPreferences.getInstance()).getString(
+    final saved = (await SharedPreferences.getInstance()).readValue<String>(
       _keyFleetSelectorLabelMode,
     );
     return FleetSelectorLabelMode.values.firstWhere(
@@ -419,7 +422,7 @@ class SharedPreferencesLayoutSettingsStore
 
   @override
   Future<FleetSelectorLabelMode> loadRepairFleetSelectorLabelMode() async {
-    final saved = (await SharedPreferences.getInstance()).getString(
+    final saved = (await SharedPreferences.getInstance()).readValue<String>(
       _keyRepairFleetSelectorLabelMode,
     );
     return FleetSelectorLabelMode.values.firstWhere(
@@ -440,7 +443,9 @@ class SharedPreferencesLayoutSettingsStore
 
   @override
   Future<bool> loadShowClearedMaps() async =>
-      (await SharedPreferences.getInstance()).getBool(_keyShowClearedMaps) ??
+      (await SharedPreferences.getInstance()).readValue<bool>(
+        _keyShowClearedMaps,
+      ) ??
       false;
 
   @override
@@ -456,7 +461,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<bool> loadInformationPanelOnLeft() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyInformationPanelOnLeft) ?? false;
+    return prefs.readValue<bool>(_keyInformationPanelOnLeft) ?? false;
   }
 
   @override
@@ -513,15 +518,15 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<UiDisplaySize> loadUiDisplaySize() async {
     final prefs = await SharedPreferences.getInstance();
-    final direct = prefs.getString(_keyUiDisplaySize);
+    final direct = prefs.readValue<String>(_keyUiDisplaySize);
     if (direct != null) {
       return UiDisplaySize.values.firstWhere(
         (size) => size.name == direct,
         orElse: () => UiDisplaySize.normal,
       );
     }
-    final legacyHeader = prefs.getString(_keyHeaderUiSize);
-    final legacyMenu = prefs.getString(_keyWorkspaceMenuSize);
+    final legacyHeader = prefs.readValue<String>(_keyHeaderUiSize);
+    final legacyMenu = prefs.readValue<String>(_keyWorkspaceMenuSize);
     if (legacyHeader == UiDisplaySize.compact.name ||
         legacyMenu == UiDisplaySize.compact.name) {
       return UiDisplaySize.compact;
@@ -557,7 +562,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<FleetMoraleMetricMode> loadFleetMoraleMetricMode() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_keyFleetMoraleMetricMode);
+    final saved = prefs.readValue<String>(_keyFleetMoraleMetricMode);
     return FleetMoraleMetricMode.values.firstWhere(
       (mode) => mode.name == saved,
       orElse: () => FleetMoraleMetricMode.minimumCondition,
@@ -573,7 +578,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<List<String>> loadHeaderResourceOrder() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList(_keyHeaderResourceOrder) ?? const <String>[];
+    return prefs.readStringList(_keyHeaderResourceOrder) ?? const <String>[];
   }
 
   @override
@@ -590,7 +595,7 @@ class SharedPreferencesLayoutSettingsStore
     final prefs = await SharedPreferences.getInstance();
     if (!prefs.containsKey(_keyVisibleHeaderResourceIds)) return null;
     return normalizeVisibleHeaderResourceIds(
-      prefs.getStringList(_keyVisibleHeaderResourceIds),
+      prefs.readStringList(_keyVisibleHeaderResourceIds),
     );
   }
 
@@ -606,7 +611,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<double> loadGameAreaRatio() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getDouble(_keyGameAreaRatio) ?? 0.65;
+    return prefs.readValue<double>(_keyGameAreaRatio) ?? 0.65;
   }
 
   @override
@@ -618,7 +623,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<double> loadInformationPanelWidth() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getDouble(_keyInformationPanelWidth) ?? 390.0;
+    return prefs.readValue<double>(_keyInformationPanelWidth) ?? 390.0;
   }
 
   @override
@@ -630,7 +635,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<bool> loadAutoZoom() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyAutoZoom) ?? true;
+    return prefs.readValue<bool>(_keyAutoZoom) ?? true;
   }
 
   @override
@@ -642,7 +647,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<bool> loadEnhancedDamagePulse() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyEnhancedDamagePulse) ?? true;
+    return prefs.readValue<bool>(_keyEnhancedDamagePulse) ?? true;
   }
 
   @override
@@ -654,7 +659,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<bool> loadWorkspaceMenuOnRight() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyWorkspaceMenuOnRight) ?? false;
+    return prefs.readValue<bool>(_keyWorkspaceMenuOnRight) ?? false;
   }
 
   @override
@@ -667,7 +672,7 @@ class SharedPreferencesLayoutSettingsStore
   Future<List<String>> loadWorkspaceMenuOrder() async {
     final prefs = await SharedPreferences.getInstance();
     return normalizeWorkspaceMenuOrder(
-      prefs.getStringList(_keyWorkspaceMenuOrder),
+      prefs.readStringList(_keyWorkspaceMenuOrder),
     );
   }
 
@@ -689,7 +694,7 @@ class SharedPreferencesLayoutSettingsStore
     final prefs = await SharedPreferences.getInstance();
     // Module IDs also identify tab pages, so legacy duplicates must not create
     // multiple pages with the same key. Keep the first saved position.
-    final list = prefs.getStringList(_keyDashboardCardOrder)?.toSet().toList();
+    final list = prefs.readStringList(_keyDashboardCardOrder)?.toSet().toList();
     if (list != null && list.isNotEmpty) {
       // Ensure all default keys are present in case we added new ones
       for (final key in LayoutSettingsStore.defaultDashboardCardOrder) {
@@ -723,7 +728,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<List<String>> loadDashboardCardCollapsed() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList(_keyDashboardCardCollapsed) ?? <String>[];
+    return prefs.readStringList(_keyDashboardCardCollapsed) ?? <String>[];
   }
 
   @override
@@ -749,7 +754,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<List<String>> loadDashboardCardHidden() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList(_keyDashboardCardHidden) ?? <String>[];
+    return prefs.readStringList(_keyDashboardCardHidden) ?? <String>[];
   }
 
   @override
@@ -766,7 +771,7 @@ class SharedPreferencesLayoutSettingsStore
     if (!prefs.containsKey(_keyFontFamily)) {
       return AppFonts.simplifiedChinese;
     }
-    final value = prefs.getString(_keyFontFamily);
+    final value = prefs.readValue<String>(_keyFontFamily);
     return value == null || value == 'system'
         ? AppFonts.simplifiedChinese
         : value;
@@ -786,7 +791,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<String?> loadLocaleCode() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyLocaleCode);
+    return prefs.readValue<String>(_keyLocaleCode);
   }
 
   @override
@@ -805,7 +810,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<bool> loadTopNoticeEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyTopNoticeEnabled) ?? true;
+    return prefs.readValue<bool>(_keyTopNoticeEnabled) ?? true;
   }
 
   @override
@@ -841,7 +846,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<MinimalResourcePosition> loadMinimalResourcePosition() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_keyMinimalResourcePosition);
+    final saved = prefs.readValue<String>(_keyMinimalResourcePosition);
     return MinimalResourcePosition.values.firstWhere(
       (value) => value.name == saved,
       orElse: () => MinimalResourcePosition.panel,
@@ -862,7 +867,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<List<String>?> loadCollapsedPanelResourceIds() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList(_keyMinimalCollapsedResourceIds);
+    return prefs.readStringList(_keyMinimalCollapsedResourceIds);
   }
 
   @override
@@ -913,7 +918,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<bool> loadUiLocked() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyUiLocked) ?? false;
+    return prefs.readValue<bool>(_keyUiLocked) ?? false;
   }
 
   @override
@@ -925,7 +930,7 @@ class SharedPreferencesLayoutSettingsStore
   @override
   Future<int> loadTopNoticeDurationSeconds() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_keyTopNoticeDuration) ?? 5;
+    return prefs.readValue<int>(_keyTopNoticeDuration) ?? 5;
   }
 
   @override

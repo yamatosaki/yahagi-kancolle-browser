@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../settings/preference_value.dart';
+
 abstract interface class GameAudioStore {
   Future<bool?> readMuted();
 
@@ -17,7 +19,7 @@ final class SharedPreferencesGameAudioStore implements GameAudioStore {
   @override
   Future<bool?> readMuted() async {
     final preferences = await SharedPreferences.getInstance();
-    return preferences.getBool(_key);
+    return preferences.readValue<bool>(_key);
   }
 
   @override
@@ -32,7 +34,7 @@ final class SharedPreferencesGameAudioStore implements GameAudioStore {
   @override
   Future<bool?> readBackgroundPlaybackEnabled() async {
     final preferences = await SharedPreferences.getInstance();
-    return preferences.getBool(_backgroundPlaybackKey);
+    return preferences.readValue<bool>(_backgroundPlaybackKey);
   }
 
   @override

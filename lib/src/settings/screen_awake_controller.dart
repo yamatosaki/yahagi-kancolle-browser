@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
+
 abstract interface class ScreenAwakeStore {
   Future<bool?> readEnabled();
 
@@ -13,7 +15,7 @@ final class SharedPreferencesScreenAwakeStore implements ScreenAwakeStore {
 
   @override
   Future<bool?> readEnabled() async {
-    return (await SharedPreferences.getInstance()).getBool(_key);
+    return (await SharedPreferences.getInstance()).readValue<bool>(_key);
   }
 
   @override

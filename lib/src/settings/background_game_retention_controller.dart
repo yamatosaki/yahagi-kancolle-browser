@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
 import '../browser/game_toolbar_controller.dart';
 
 abstract interface class BackgroundGameRetentionStore {
@@ -18,7 +19,7 @@ final class SharedPreferencesBackgroundGameRetentionStore
 
   @override
   Future<bool?> readEnabled() async {
-    return (await SharedPreferences.getInstance()).getBool(_key);
+    return (await SharedPreferences.getInstance()).readValue<bool>(_key);
   }
 
   @override

@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
+
 enum DisplayMode { auto, landscape, portrait }
 
 abstract class DisplayModeStore {
@@ -13,7 +15,7 @@ class SharedPreferencesDisplayModeStore implements DisplayModeStore {
   @override
   Future<DisplayMode> loadDisplayMode() async {
     final prefs = await SharedPreferences.getInstance();
-    final value = prefs.getString(_modeKey);
+    final value = prefs.readValue<String>(_modeKey);
     return DisplayMode.values.firstWhere(
       (mode) => mode.name == value,
       orElse: () => DisplayMode.auto,

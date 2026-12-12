@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
+
 enum EnemyPreviewPosition { above, below }
 
 enum FleetInformationSyncMode { immediate, settlement }
@@ -64,7 +66,7 @@ final class SharedPreferencesBattlePredictionSettingsStore
 
   @override
   Future<bool> loadEnemyPortraitsEnabled() async {
-    return (await SharedPreferences.getInstance()).getBool(
+    return (await SharedPreferences.getInstance()).readValue<bool>(
           _enemyPortraitsKey,
         ) ??
         true;
@@ -81,7 +83,7 @@ final class SharedPreferencesBattlePredictionSettingsStore
 
   @override
   Future<bool> loadLastFormationHintEnabled() async {
-    return (await SharedPreferences.getInstance()).getBool(
+    return (await SharedPreferences.getInstance()).readValue<bool>(
           _lastFormationHintKey,
         ) ??
         true;

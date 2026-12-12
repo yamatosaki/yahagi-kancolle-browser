@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
+
 /// Opt-in compatibility for physical mouse wheels; does not change touch input.
 final class GameMouseWheelSettingsController extends ChangeNotifier {
   GameMouseWheelSettingsController._(this._preferences, this._enabled);
@@ -20,7 +22,7 @@ final class GameMouseWheelSettingsController extends ChangeNotifier {
     final preferences = await SharedPreferences.getInstance();
     return GameMouseWheelSettingsController._(
       preferences,
-      preferences.getBool(preferenceKey) ?? false,
+      preferences.readValue<bool>(preferenceKey) ?? false,
     );
   }
 

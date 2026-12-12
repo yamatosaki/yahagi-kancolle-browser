@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
 import 'game_connector.dart';
 
 abstract interface class GameConnectorStore {
@@ -15,7 +16,7 @@ final class SharedPreferencesGameConnectorStore implements GameConnectorStore {
   @override
   Future<GameConnector> load() async {
     final preferences = await SharedPreferences.getInstance();
-    return GameConnectorCodec.decode(preferences.getString(_key));
+    return GameConnectorCodec.decode(preferences.readValue<String>(_key));
   }
 
   @override

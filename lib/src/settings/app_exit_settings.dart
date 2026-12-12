@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
+
 /// Confirmation before a system Back action moves the app to the background.
 final class AppExitSettingsController extends ChangeNotifier {
   AppExitSettingsController._(this._preferences, this._enabled);
@@ -20,7 +22,7 @@ final class AppExitSettingsController extends ChangeNotifier {
     final preferences = await SharedPreferences.getInstance();
     return AppExitSettingsController._(
       preferences,
-      preferences.getBool(preferenceKey) ?? true,
+      preferences.readValue<bool>(preferenceKey) ?? true,
     );
   }
 

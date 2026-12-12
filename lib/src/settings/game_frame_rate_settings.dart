@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
+
 enum GameFrameRateMode {
   automatic('auto'),
   stable60('stable60'),
@@ -46,10 +48,12 @@ final class SharedPreferencesGameFrameRateSettingsStore
   Future<GameFrameRateMode> loadMode() async {
     final preferences = await SharedPreferences.getInstance();
     if (preferences.containsKey(_modeKey)) {
-      return GameFrameRateMode.fromWireName(preferences.getString(_modeKey));
+      return GameFrameRateMode.fromWireName(
+        preferences.readValue<String>(_modeKey),
+      );
     }
 
-    final oldBoolean = preferences.getBool(_booleanKey);
+    final oldBoolean = preferences.readValue<bool>(_booleanKey);
     if (oldBoolean != null) {
       return _persistMigration(
         preferences,
@@ -57,7 +61,7 @@ final class SharedPreferencesGameFrameRateSettingsStore
       );
     }
 
-    final legacyMode = switch (preferences.getString(_legacyModeKey)) {
+    final legacyMode = switch (preferences.readValue<String>(_legacyModeKey)) {
       'max60' || 'followDisplay' => GameFrameRateMode.automatic,
       'off' => GameFrameRateMode.stable30,
       _ => null,

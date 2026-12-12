@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../settings/preference_value.dart';
+
 enum GameToolbarDisplayMode { autoHide, persistent }
 
 abstract interface class GameToolbarDisplayStore {
@@ -15,7 +17,9 @@ final class SharedPreferencesGameToolbarDisplayStore
 
   @override
   Future<GameToolbarDisplayMode?> read() async {
-    final value = (await SharedPreferences.getInstance()).getString(_key);
+    final value = (await SharedPreferences.getInstance()).readValue<String>(
+      _key,
+    );
     return GameToolbarDisplayMode.values
         .cast<GameToolbarDisplayMode?>()
         .firstWhere((mode) => mode?.name == value, orElse: () => null);
