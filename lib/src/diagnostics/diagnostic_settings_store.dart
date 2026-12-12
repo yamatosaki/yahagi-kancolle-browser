@@ -11,8 +11,12 @@ final class SharedPreferencesDiagnosticSettingsStore
   static const String _enabledKey = 'diagnostics.enabled';
 
   @override
-  Future<bool> loadEnabled() async =>
-      (await SharedPreferences.getInstance()).getBool(_enabledKey) ?? true;
+  Future<bool> loadEnabled() async {
+    final value = (await SharedPreferences.getInstance()).get(_enabledKey);
+    // A missing preference keeps the default. Don't enable recording from
+    // damaged data or overwrite it before the user makes a new choice.
+    return value == null || value == true;
+  }
 
   @override
   Future<void> saveEnabled(bool value) async {

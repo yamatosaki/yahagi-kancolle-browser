@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preference_value.dart';
+
 enum NetworkMode { system, httpProxy, socks5Proxy }
 
 class NetworkSettings {
@@ -49,7 +51,7 @@ class SharedPreferencesNetworkSettingsStore implements NetworkSettingsStore {
   @override
   Future<NetworkSettings> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(_keySettings);
+    final jsonStr = prefs.readValue<String>(_keySettings);
     if (jsonStr == null) {
       return const NetworkSettings();
     }

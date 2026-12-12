@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../settings/preference_value.dart';
+
 const String kDefaultGadgetBypassEndpoint = 'https://kcwiki.github.io/cache/';
 const String kLuckyjervisGadgetBypassEndpoint = 'https://luckyjervis.com/';
 
@@ -114,7 +116,7 @@ class SharedPreferencesGadgetBypassStore implements GadgetBypassStore {
   @override
   Future<GadgetBypassSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(_key);
+    final jsonStr = prefs.readValue<String>(_key);
     if (jsonStr == null) return const GadgetBypassSettings();
     try {
       final json = jsonDecode(jsonStr) as Map<String, dynamic>;
