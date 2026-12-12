@@ -56,6 +56,27 @@ class GameStateStore {
     return GameState.empty;
   }
 
+  static final _sharedFields = GameStateSerializer.sharedData(
+    GameState.empty,
+  ).keys.toSet();
+
+  Map<String, Object?> _readSharedData(SharedPreferences prefs) {
+    final pending = _pendingMaster;
+    if (pending != null) return pending;
+    final raw = prefs.get(_sharedKey);
+    if (raw is! String) return const {};
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic>) return const {};
+      // Optional fields absent from this account must never be supplied by
+      // private data accidentally present in the shared cache.
+      data.removeWhere((key, _) => !_sharedFields.contains(key));
+      return data;
+    } on FormatException {
+      return const {};
+    }
+  }
+
   Future<GameState> loadForAccount(int memberId) async {
     if (memberId <= 0) return load();
     await flush();
@@ -69,11 +90,16 @@ class GameStateStore {
       if (accountRaw == null) return GameState.empty;
       final account = jsonDecode(accountRaw) as Map<String, dynamic>;
       if (account['memberId'] != memberId) return GameState.empty;
-      final shared = _pendingMaster == null
-          ? jsonDecode(prefs.getString(_sharedKey) ?? '{}') as Map
-          : _pendingMaster!;
-      return GameStateSerializer.deserialize(
+      final shared = _readSharedData(prefs);
+      final combined = GameStateSerializer.deserialize(
         jsonEncode({...shared, ...account}),
+        masterShipNames: masterShipNames,
+      );
+      if (combined.memberId == memberId || shared.isEmpty) return combined;
+      // A malformed definition must not erase a valid personal snapshot
+      // when the next port response is saved.
+      return GameStateSerializer.deserialize(
+        accountRaw,
         masterShipNames: masterShipNames,
       );
     } catch (_) {

@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../game_state/game_state.dart';
 import '../game_state/quest_text_normalizer.dart';
+import '../settings/preference_value.dart';
 import 'quest_store.dart';
 import '../account/account_session.dart';
 
@@ -25,7 +26,7 @@ class SharedPreferencesQuestStore implements AccountQuestStore {
     final memberId = _memberId;
     if (memberId <= 0) return {};
     final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(_keyQuests(memberId));
+    final jsonStr = prefs.readValue<String>(_keyQuests(memberId));
     if (jsonStr == null) {
       return const <int, GameQuest>{};
     }
