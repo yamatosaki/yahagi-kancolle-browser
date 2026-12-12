@@ -421,7 +421,21 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
       l10n: l10n,
     );
     if (!confirmed) return;
-    await browserController.clearCache();
+    try {
+      if (!browserController.hasAttachedPort) {
+        throw StateError('Game browser unavailable');
+      }
+      await browserController.clearCache();
+    } catch (_) {
+      if (context.mounted) {
+        TopNotice.show(
+          context,
+          message: l10n.gameResourceCacheActionFailed,
+          tone: TopNoticeTone.error,
+        );
+      }
+      return;
+    }
     if (context.mounted) {
       TopNotice.show(
         context,
