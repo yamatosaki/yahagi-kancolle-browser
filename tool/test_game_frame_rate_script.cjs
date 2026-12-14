@@ -10,7 +10,7 @@ const sourceFile = fs.existsSync(path.join(folder, 'GameFrameRateBridgeScript.kt
 const source = fs.readFileSync(path.join(folder, sourceFile), 'utf8').split('"""')[1];
 const tickerSource = fs.readFileSync(path.join(__dirname, 'fixtures/createjs-ticker-0.6.2.js'), 'utf8');
 
-function frame({pixi = true, pathname = '/kcs2/index.php', canvasFirst = true, initialFps = 60} = {}) {
+function frame({pixi = true, pathname = '/kcs2/index.php', canvasFirst = true, initialFps = 60, nowQuantumMs = 0} = {}) {
   let now = 1000, id = 0, ticks = 0, draws = 0, offscreen = 0, otherDraws = 0, reloads = 0;
   const raf = new Map(), timers = new Map(), events = new Map(), messages = [];
   const cancelled = {raf: [], timers: []};
@@ -61,6 +61,7 @@ function frame({pixi = true, pathname = '/kcs2/index.php', canvasFirst = true, i
     const base = now;
     for (let index = 1; index <= hz * seconds; index++) {
       now = base + index * 1000 / hz;
+      if (nowQuantumMs > 0) now = Math.round(now / nowQuantumMs) * nowQuantumMs;
       const callbacks = [...raf.values()]; raf.clear();
       for (const callback of callbacks) callback(now);
       // Browser timers due in this simulation run once, never catch up in loops.
@@ -95,6 +96,16 @@ for (const target of [30, 60]) for (const hz of [60, 80, 90, 120, 144, 165]) {
     assert.ok(sample.rafFps > hz - 3 && sample.rafFps < hz + 3);
   });
 }
+
+test('coarse performance.now resolution keeps the cadence cap', () => {
+  for (const [target, hz] of [[60, 60], [30, 60], [60, 90], [60, 144]]) {
+    const f = frame({nowQuantumMs: 0.1});
+    f.send('fps' + target); f.run(hz, 4);
+    const {ticks, draws} = f.counts();
+    assert.ok(Math.abs(ticks - 4 * target) <= 2, target + '@' + hz + ' ticks=' + ticks);
+    assert.ok(Math.abs(draws - 4 * target) <= 2, target + '@' + hz + ' draws=' + draws);
+  }
+});
 
 test('offscreen textures and other canvases are never discarded', () => {
   const f = frame(); f.send('fps30');

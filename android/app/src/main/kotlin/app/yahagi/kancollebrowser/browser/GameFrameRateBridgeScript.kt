@@ -54,7 +54,10 @@ internal object GameFrameRateBridgeScript {
             }
             state.period = period;
             state.last = time;
-            const epsilon = 0.001;
+          // performance.now() is coarsened (0.1 ms in WebView, up to 1 ms on
+          // some platforms). A strict phase comparison dropped every third
+          // tick at 60 Hz; accept a tick within the coarsening window.
+          const epsilon = 1;
             if (time + epsilon < state.next) return false;
             const elapsed = Math.max(0, time - state.next);
             state.next += (Math.floor((elapsed + epsilon) / period) + 1) * period;
