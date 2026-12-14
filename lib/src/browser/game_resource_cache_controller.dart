@@ -254,7 +254,11 @@ final class GameResourceCacheController extends ChangeNotifier {
 
   void _updatePolling() {
     if (_disposed) return;
-    final shouldPoll = _pageVisible || _status.isRunning;
+    // Status is only rendered by the cache settings section. Keep native
+    // downloads running, but stop the one-second status round trip and its
+    // rebuilds while that section is hidden or the app is in the background;
+    // the section refreshes immediately when it becomes visible again.
+    final shouldPoll = _pageVisible;
     if (shouldPoll && _timer == null) {
       _timer = Timer.periodic(const Duration(seconds: 1), (_) => refresh());
     } else if (!shouldPoll) {

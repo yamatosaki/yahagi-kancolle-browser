@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/src/browser/game_resource_cache_channel.dart';
@@ -223,6 +224,47 @@ void main() {
     await Future.wait(<Future<void>>[first, second]);
     expect(port.statusCalls, 3);
     controller.dispose();
+  });
+
+  test('hidden cache page stops status polling while a download runs', () {
+    fakeAsync((clock) {
+      final port = FakePort()
+        ..nextStatus = const GameResourceCacheStatus(
+          mode: GameResourceCacheMode.full,
+          state: GameResourceCacheState.downloading,
+          cachedBytes: 100,
+          maxBytes: 1000,
+          targetBytes: 900,
+          downloadedBytes: 10,
+          bytesPerSecond: 1,
+          remainingSeconds: 60,
+          missingCount: 1,
+          damagedCount: 0,
+          fileCount: 2,
+          capacityBlocked: false,
+        );
+      final controller = GameResourceCacheController(
+        store: MemoryStore(GameResourceCacheMode.full),
+        port: port,
+      );
+      unawaited(controller.initialize(loadStatus: true));
+      clock.flushMicrotasks();
+
+      expect(controller.status.state, GameResourceCacheState.downloading);
+      final hiddenCalls = port.statusCalls;
+      clock.elapse(const Duration(seconds: 2));
+      expect(port.statusCalls, hiddenCalls);
+
+      controller.setPageVisible(true);
+      clock.elapse(const Duration(seconds: 2));
+      expect(port.statusCalls, hiddenCalls + 2);
+
+      controller.setPageVisible(false);
+      final hiddenAgain = port.statusCalls;
+      clock.elapse(const Duration(seconds: 2));
+      expect(port.statusCalls, hiddenAgain);
+      controller.dispose();
+    });
   });
 
   test(
